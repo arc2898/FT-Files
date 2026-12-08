@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0 — 2026-12-08
+
+- Launcher icon from the supplied artwork (all densities + adaptive layers).
+- Dock behaviours (Dock / Capsule scroll-compress / Minimal twin circles +
+  page switcher), dock styles (Glass/Frosted/Glow), pointer-tracked glass
+  reflection physics. Icon-only dock.
+- Android folders tab: drives with usage indicators, internal root folders,
+  Android/data·media·obb package browsers, optional Shizuku unlock path.
+- Built-in office viewer (.docx/.xlsx/.pptx/.odt/.ods/.odp), internal video
+  player with custom controls, side-scrollable image gallery + grid overview.
+- Google Drive: per-account mounted drives, PKCE sign-in, checksum-free
+  OAuth with Keystore-wrapped tokens, polling sync.
+- Device Care (cache cleaning, RAM/CPU), rich thumbnails + preview system,
+  drive rename, category/library grids, explorer address line + Modified
+  sorting, create-archive flow.
+- Settings: animations/transitions/language, advanced-tools toggle,
+  About/Privacy/Terms. LibreOffice core sparse-cloned for evaluation.
+
 ## 0.1.0 — in development (not yet released)
 
 Foundation release in progress. Highlights:

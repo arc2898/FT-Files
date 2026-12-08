@@ -383,102 +383,45 @@ fun HomeScreen(
             }
         }
 
-        item {
-            FtSectionHeader(title = "Storage Tools")
-            Spacer(Modifier.height(FtSpacing.sm))
-            Column(verticalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    if (advancedVisible) {
-                        ToolTile(
-                            modifier = Modifier.weight(1f),
-                            icon = FtIcons.Usb,
-                            title = "USB Center",
-                            subtitle = "OTG devices & tools",
-                            onClick = { onOpenToolRoute("usbCenter") },
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (advancedVisible) {
-                        ToolTile(
-                            modifier = Modifier.weight(1f),
-                            icon = FtIcons.Disc,
-                            title = "Image Writer",
-                            subtitle = "Bootable USB images",
-                            onClick = { onOpenToolRoute("imageWriter") },
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    if (advancedVisible) {
-                        ToolTile(
-                            modifier = Modifier.weight(1f),
-                            icon = FtIcons.Partition,
-                            title = "Partitions",
-                            subtitle = "GPT / MBR inspector",
-                            onClick = { onOpenToolRoute("partitions") },
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Archive,
-                        title = "Archives",
-                        subtitle = "Browse & extract ZIP",
-                        onClick = { onOpenToolRoute("archives") },
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    if (advancedVisible) {
-                        ToolTile(
-                            modifier = Modifier.weight(1f),
-                            icon = FtIcons.Cpu,
-                            title = "Storage Inspector",
-                            subtitle = "Device diagnostics",
-                            onClick = { onOpenToolRoute("inspector") },
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Shield,
-                        title = "Shadow Vault",
-                        subtitle = "Encrypted storage",
-                        onClick = onOpenVaultTab,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Refresh,
-                        title = "Device Care",
-                        subtitle = "Cache · RAM · CPU",
-                        onClick = { onOpenToolRoute("systemCare") },
-                    )
-                    if (advancedVisible) {
-                        ToolTile(
-                            modifier = Modifier.weight(1f),
-                            icon = FtIcons.Grid,
-                            title = "Plugins",
-                            subtitle = "Packs & extensions",
-                            onClick = { onOpenToolRoute("plugins") },
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
+        if (advancedVisible) {
+            item {
+                FtSectionHeader(title = "Storage Tools")
+                Spacer(Modifier.height(FtSpacing.sm))
+                val toolTiles = listOf(
+                    ToolTileData(FtIcons.Usb, "USB Center", "OTG devices & tools") { onOpenToolRoute("usbCenter") },
+                    ToolTileData(FtIcons.Disc, "Image Writer", "Bootable USB images") { onOpenToolRoute("imageWriter") },
+                    ToolTileData(FtIcons.Partition, "Partitions", "GPT / MBR inspector") { onOpenToolRoute("partitions") },
+                    ToolTileData(FtIcons.Cpu, "Storage Inspector", "Device diagnostics") { onOpenToolRoute("inspector") },
+                    ToolTileData(FtIcons.Refresh, "Device Care", "Cache \u00b7 RAM \u00b7 CPU") { onOpenToolRoute("systemCare") },
+                    ToolTileData(FtIcons.Shield, "Shadow Vault", "Encrypted storage") { onOpenVaultTab() },
+                    ToolTileData(FtIcons.Grid, "Plugins", "Packs & extensions") { onOpenToolRoute("plugins") },
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
+                    toolTiles.chunked(2).forEach { rowTiles ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
+                            rowTiles.forEach { tile ->
+                                ToolTile(
+                                    modifier = Modifier.weight(1f),
+                                    icon = tile.icon,
+                                    title = tile.title,
+                                    subtitle = tile.subtitle,
+                                    onClick = tile.onClick,
+                                )
+                            }
+                            repeat(2 - rowTiles.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
+                Spacer(Modifier.height(FtSpacing.md))
+                Text(
+                    "FT-Files only shows volumes and files that Android reports to this app on your device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            Spacer(Modifier.height(FtSpacing.md))
-            Text(
-                "FT-Files only shows volumes and files that Android reports to this app on your device.",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 
@@ -690,6 +633,13 @@ private fun CategoryTile(
         }
     }
 }
+
+private data class ToolTileData(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val title: String,
+    val subtitle: String,
+    val onClick: () -> Unit,
+)
 
 @Composable
 private fun ToolTile(

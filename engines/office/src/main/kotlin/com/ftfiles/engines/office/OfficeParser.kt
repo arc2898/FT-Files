@@ -2,12 +2,10 @@ package com.ftfiles.engines.office
 
 import java.io.ByteArrayInputStream
 import java.io.InputStream
-import javax.xml.parsers.DocumentBuilderFactory
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import org.w3c.dom.Document
-import org.w3c.dom.Element
-import org.w3c.dom.Node
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
 
 enum class OfficeKind { WORD, SPREADSHEET, PRESENTATION, TEXT, UNKNOWN }
 
@@ -34,15 +32,14 @@ sealed interface OfficeContent {
 class UnsupportedOfficeException(message: String) : Exception(message)
 
 /**
- * Read-only OOXML/ODF rendering foundation (Milestone 5 slice).
+ * Read-only OOXML/ODF rendering foundation (Milestone 5 slice), built on
+ * XmlPullParser (kxml) for identical behaviour on JVM tests and Android —
+ * Android's DOM DocumentBuilderFactory rejects namespace factory configs
+ * with "parser does not support specification Unknown version 0.0", which
+ * is exactly the bug this streaming parser avoids.
  *
- * Parses the XML parts of .docx/.xlsx/.pptx/.odt/.ods/.odp ZIP packages into
- * plain structured content for the viewer. This deliberately renders text
- * and cell values only — it never claims LibreOffice-grade layout, charts,
- * styles fidelity, or editing. Legacy binary formats (.doc/.xls/.ppt) are
- * reported as unsupported instead of being guessed at.
- *
- * All entries are size-capped; DTDs/external entities are disabled.
+ * Renders text/cell/slide text only; never claims full layout fidelity.
+ * Legacy binary formats (.doc/.xls/.ppt) are reported as unsupported.
  */
 object OfficeParser {
 
@@ -50,6 +47,7 @@ object OfficeParser {
     private const val MAX_TOTAL_BYTES = 64 * 1024 * 1024
     private const val MAX_SHEET_ROWS = 500
     private const val MAX_SHEET_COLS = 26
+    private const val REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
     fun isOfficeExtension(name: String): Boolean {
         val ext = name.substringAfterLast('.', "").lowercase()
@@ -106,8 +104,8 @@ object OfficeParser {
             out.write(buffer, 0, read)
         }
         if (overflow) {
-            // Drain the remainder so the next entry stays aligned.
-            while (read(buffer) != -1) { /* discard */ }
+            val drain = ByteArray(8192)
+            while (read(drain) != -1) { /* discard */ }
             return null
         }
         return out.toByteArray()
@@ -118,170 +116,232 @@ object OfficeParser {
         while (read(buffer) != -1) { /* discard */ }
     }
 
-    private fun parseXml(bytes: ByteArray): Document {
-        val factory = DocumentBuilderFactory.newInstance()
+    private fun newParser(bytes: ByteArray): XmlPullParser {
+        val factory = XmlPullParserFactory.newInstance()
         factory.isNamespaceAware = true
-        factory.isXIncludeAware = false
-        factory.isExpandEntityReferences = false
-        listOf(
-            "http://apache.org/xml/features/disallow-doctype-decl",
-            "http://xml.org/sax/features/external-general-entities",
-            "http://xml.org/sax/features/external-parameter-entities",
-            "http://apache.org/xml/features/nonvalidating/load-external-dtd",
-        ).forEach { feature ->
-            runCatching { factory.setFeature(feature, true) }
-        }
-        return factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
-    }
-
-    /** Descendants of [root] (including root itself) with the given local name — subtree-scoped. */
-    private fun elementsByLocal(root: Node, localName: String): List<Element> {
-        val results = mutableListOf<Element>()
-        fun walk(node: Node) {
-            if (node is Element && (node.localName == localName || node.tagName == localName || node.tagName.endsWith(":$localName"))) {
-                results += node
-            }
-            val children = node.childNodes
-            for (i in 0 until children.length) walk(children.item(i))
-        }
-        walk(root)
-        return results
-    }
-
-    private fun Element.directChildren(localName: String): List<Element> {
-        val results = mutableListOf<Element>()
-        val children = childNodes
-        for (i in 0 until children.length) {
-            val child = children.item(i)
-            if (child is Element && (child.localName == localName || child.tagName.endsWith(":$localName"))) {
-                results += child
-            }
-        }
-        return results
+        val parser = factory.newPullParser()
+        parser.setInput(ByteArrayInputStream(bytes), null)
+        return parser
     }
 
     private fun normalize(text: String): String = text.replace(Regex("[\\s\\u00A0]+"), " ").trim()
 
     fun parseWord(documentXml: ByteArray): WordDocumentData {
-        val doc = parseXml(documentXml)
+        val parser = newParser(documentXml)
         val blocks = mutableListOf<OfficeTextBlock>()
         var truncated = false
-        // Walk the body in document order so paragraphs and tables stay in sequence.
-        val body = elementsByLocal(doc, "body").firstOrNull() ?: doc.documentElement
-        fun walk(node: Node) {
-            if (blocks.size >= 2000) {
-                truncated = true
-                return
-            }
-            if (node is Element) {
-                when (node.localName ?: node.tagName.substringAfter(':')) {
-                    "p" -> {
-                        val text = normalize(elementsByLocal(node, "t").joinToString("") { it.textContent ?: "" })
-                        if (text.isNotBlank() || elementsByLocal(node, "t").isNotEmpty()) {
-                            val style = elementsByLocal(node, "pStyle")
-                                .firstOrNull()
-                                ?.getAttribute("w:val")
-                                .orEmpty()
-                            val heading = when {
-                                style.contains("Heading1") || style.contains("Title") -> 1
-                                style.contains("Heading2") -> 2
-                                style.contains("Heading3") -> 3
-                                else -> 0
+        var inParagraph = false
+        var paragraphStyle = ""
+        val paragraphText = StringBuilder()
+        var inCell = false
+        val cellText = StringBuilder()
+        var tableRowCells: MutableList<String>? = null
+
+        var event = parser.next()
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    when (parser.name) {
+                        "p" -> {
+                            if (!inCell) {
+                                inParagraph = true
+                                paragraphStyle = ""
+                                paragraphText.setLength(0)
                             }
-                            blocks += OfficeTextBlock(text, heading)
                         }
-                        return
+                        "pStyle" -> if (inParagraph) {
+                            paragraphStyle = parser.getAttributeValue(null, "val") ?: ""
+                        }
+                        "t" -> {
+                            // nextText() leaves the parser on the END_TAG; loop bottom advances past it.
+                            val text = parser.nextText()
+                            if (inCell) cellText.append(text) else if (inParagraph) paragraphText.append(text)
+                        }
+                        "tr" -> tableRowCells = mutableListOf()
+                        "tc" -> {
+                            inCell = true
+                            cellText.setLength(0)
+                        }
+                        "tab" -> if (inCell) cellText.append("\t") else if (inParagraph) paragraphText.append("\t")
+                        "br" -> if (inCell) cellText.append("\n") else if (inParagraph) paragraphText.append("\n")
                     }
-                    "tbl" -> {
-                        elementsByLocal(node, "tr").forEach { row ->
-                            val cells = elementsByLocal(row, "tc").map { cell ->
-                                normalize(elementsByLocal(cell, "t").joinToString(" ") { it.textContent ?: "" })
+                }
+                XmlPullParser.END_TAG -> {
+                    when (parser.name) {
+                        "p" -> {
+                            if (!inCell && inParagraph) {
+                                val text = normalize(paragraphText.toString())
+                                val heading = when {
+                                    paragraphStyle.contains("Heading1") || paragraphStyle.contains("Title") -> 1
+                                    paragraphStyle.contains("Heading2") -> 2
+                                    paragraphStyle.contains("Heading3") -> 3
+                                    else -> 0
+                                }
+                                blocks += OfficeTextBlock(text, heading)
+                                inParagraph = false
+                                if (blocks.size >= 2000) {
+                                    truncated = true
+                                    return WordDocumentData(blocks, truncated)
+                                }
                             }
-                            val line = cells.joinToString("  |  ")
-                            if (line.isNotBlank()) blocks += OfficeTextBlock(line)
                         }
-                        return
+                        "tc" -> {
+                            tableRowCells?.add(normalize(cellText.toString()))
+                            inCell = false
+                        }
+                        "tr" -> {
+                            val row = tableRowCells
+                            if (row != null) {
+                                val line = row.joinToString("  |  ")
+                                if (line.isNotBlank()) blocks += OfficeTextBlock(line)
+                            }
+                            tableRowCells = null
+                        }
                     }
                 }
             }
-            val children = node.childNodes
-            for (i in 0 until children.length) walk(children.item(i))
+            event = parser.next()
         }
-        walk(body)
-        return WordDocumentData(blocks, truncated)
+        return WordDocumentData(blocks.filter { it.text.isNotBlank() || it.headingLevel > 0 }, truncated)
     }
 
     fun parseSpreadsheet(entries: Map<String, ByteArray>): SpreadsheetData {
         val sharedStrings = mutableListOf<String>()
         entries["xl/sharedStrings.xml"]?.let { bytes ->
-            val doc = parseXml(bytes)
-            elementsByLocal(doc, "si").forEach { si ->
-                sharedStrings += normalize(elementsByLocal(si, "t").joinToString("") { it.textContent ?: "" })
+            val parser = newParser(bytes)
+            var inSi = false
+            val current = StringBuilder()
+            var event = parser.next()
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when {
+                    event == XmlPullParser.START_TAG && parser.name == "si" -> {
+                        inSi = true
+                        current.setLength(0)
+                    }
+                    event == XmlPullParser.START_TAG && parser.name == "t" && inSi -> current.append(parser.nextText())
+                    event == XmlPullParser.END_TAG && parser.name == "si" -> {
+                        sharedStrings += normalize(current.toString())
+                        inSi = false
+                    }
+                }
+                if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
             }
         }
-        val workbook = parseXml(entries.getValue("xl/workbook.xml"))
+
         val rels = mutableMapOf<String, String>()
         entries["xl/_rels/workbook.xml.rels"]?.let { bytes ->
-            val relDoc = parseXml(bytes)
-            elementsByLocal(relDoc, "Relationship").forEach { rel ->
-                val id = rel.getAttribute("Id")
-                val target = rel.getAttribute("Target")
-                if (id.isNotBlank()) rels[id] = target
+            val parser = newParser(bytes)
+            var event = parser.next()
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG && parser.name == "Relationship") {
+                    val id = parser.getAttributeValue(null, "Id")
+                    val target = parser.getAttributeValue(null, "Target")
+                    if (!id.isNullOrBlank() && !target.isNullOrBlank()) rels[id] = target
+                }
+                event = parser.next()
             }
         }
-        val sheets = mutableListOf<SheetData>()
-        val sheetElements = elementsByLocal(workbook, "sheet")
-        for (sheetElement in sheetElements) {
-            if (sheets.size >= 20) break
-            val name = sheetElement.getAttribute("name").ifBlank { "Sheet ${sheets.size + 1}" }
-            val relId = sheetElement.getAttribute("r:id").ifBlank { sheetElement.getAttribute("id") }
-            val target = rels[relId]?.let { target ->
-                when {
-                    target.startsWith("/") -> target.trimStart('/')
-                    target.startsWith("xl/") -> target
-                    else -> "xl/$target"
+
+        val sheetRefs = mutableListOf<Pair<String, String>>()
+        run {
+            val parser = newParser(entries.getValue("xl/workbook.xml"))
+            var event = parser.next()
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG && parser.name == "sheet") {
+                    val name = parser.getAttributeValue(null, "name") ?: "Sheet ${sheetRefs.size + 1}"
+                    val relId = parser.getAttributeValue(REL_NS, "id")
+                        ?: parser.getAttributeValue(null, "id")
+                        ?: parser.getAttributeValue(null, "r:id")
+                        ?: ""
+                    sheetRefs += name to relId
                 }
-            } ?: "xl/worksheets/sheet${sheets.size + 1}.xml"
-            val sheetBytes = entries[target] ?: entries.entries.firstOrNull { it.key.endsWith("/${target.substringAfterLast('/')}") }?.value
+                event = parser.next()
+            }
+        }
+
+        val sheets = mutableListOf<SheetData>()
+        for ((index, ref) in sheetRefs.withIndex()) {
+            if (sheets.size >= 20) break
+            val (name, relId) = ref
+            val target = rels[relId]?.let { raw ->
+                when {
+                    raw.startsWith("/") -> raw.trimStart('/')
+                    raw.startsWith("xl/") -> raw
+                    else -> "xl/$raw"
+                }
+            } ?: "xl/worksheets/sheet${index + 1}.xml"
+            val sheetBytes = entries[target]
+                ?: entries.entries.firstOrNull { it.key.endsWith("/${target.substringAfterLast('/')}") }?.value
             if (sheetBytes == null) {
                 sheets += SheetData(name, emptyList())
-                continue
+            } else {
+                sheets += parseSheet(name, sheetBytes, sharedStrings)
             }
-            sheets += parseSheet(name, sheetBytes, sharedStrings)
         }
         if (sheets.isEmpty()) sheets += SheetData("Sheet 1", emptyList())
         return SpreadsheetData(sheets)
     }
 
     private fun parseSheet(name: String, sheetXml: ByteArray, sharedStrings: List<String>): SheetData {
-        val doc = parseXml(sheetXml)
+        val parser = newParser(sheetXml)
         val rows = mutableListOf<List<String>>()
         var truncated = false
-        for (rowElement in elementsByLocal(doc, "row")) {
-            if (rows.size >= MAX_SHEET_ROWS) {
-                truncated = true
-                break
-            }
-            val cells = MutableList<String>(MAX_SHEET_COLS) { "" }
-            var maxCol = -1
-            for (cell in elementsByLocal(rowElement, "c")) {
-                val ref = cell.getAttribute("r")
-                val col = columnIndexFromRef(ref) ?: continue
-                if (col >= MAX_SHEET_COLS) continue
-                val type = cell.getAttribute("t")
-                val value = when (type) {
-                    "s" -> elementsByLocal(cell, "v").firstOrNull()?.textContent?.toIntOrNull()
-                        ?.let { sharedStrings.getOrNull(it) } ?: ""
-                    "inlineStr" -> normalize(elementsByLocal(cell, "t").joinToString("") { it.textContent ?: "" })
-                    "str" -> elementsByLocal(cell, "v").firstOrNull()?.textContent ?: ""
-                    "b" -> if (elementsByLocal(cell, "v").firstOrNull()?.textContent == "1") "TRUE" else "FALSE"
-                    else -> elementsByLocal(cell, "v").firstOrNull()?.textContent ?: ""
+        var currentRow: MutableList<String>? = null
+        var cellColumn = -1
+        var cellType = ""
+        var cellValue = ""
+        var inInlineString = false
+
+        var event = parser.next()
+        rowLoop@ while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    when (parser.name) {
+                        "row" -> {
+                            currentRow = MutableList(MAX_SHEET_COLS) { "" }
+                        }
+                        "c" -> {
+                            cellColumn = columnIndexFromRef(parser.getAttributeValue(null, "r") ?: "") ?: -1
+                            cellType = parser.getAttributeValue(null, "t") ?: ""
+                            cellValue = ""
+                        }
+                        "is" -> inInlineString = true
+                        "t" -> if (inInlineString) cellValue += parser.nextText()
+                        "v" -> if (!inInlineString) cellValue = parser.nextText()
+                    }
                 }
-                cells[col] = normalize(value)
-                if (col > maxCol) maxCol = col
+                XmlPullParser.END_TAG -> {
+                    when (parser.name) {
+                        "is" -> inInlineString = false
+                        "c" -> {
+                            val row = currentRow
+                            if (row != null && cellColumn in 0 until MAX_SHEET_COLS) {
+                                row[cellColumn] = normalize(
+                                    when (cellType) {
+                                        "s" -> cellValue.toIntOrNull()?.let { sharedStrings.getOrNull(it) } ?: ""
+                                        "b" -> if (cellValue == "1") "TRUE" else "FALSE"
+                                        else -> cellValue
+                                    },
+                                )
+                            }
+                            cellColumn = -1
+                        }
+                        "row" -> {
+                            val row = currentRow
+                            if (row != null) {
+                                val lastIndex = row.indexOfLast { it.isNotEmpty() }
+                                rows += if (lastIndex >= 0) row.subList(0, lastIndex + 1).toList() else emptyList()
+                                if (rows.size >= MAX_SHEET_ROWS) {
+                                    truncated = true
+                                    break@rowLoop
+                                }
+                            }
+                            currentRow = null
+                        }
+                    }
+                }
             }
-            val trimmed = if (maxCol >= 0) cells.subList(0, maxCol + 1).toList() else emptyList()
-            rows += trimmed
+            if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
         }
         return SheetData(name, rows, truncated)
     }
@@ -300,22 +360,44 @@ object OfficeParser {
         val slideEntries = entries.entries
             .filter { Regex("ppt/slides/slide\\d+\\.xml").matches(it.key) }
             .sortedBy { slideNumber(it.key) }
-        val slides = slideEntries.mapNotNull { (key, bytes) ->
-            runCatching {
-                val doc = parseXml(bytes)
-                val texts = mutableListOf<String>()
-                elementsByLocal(doc, "sp").forEach { shape ->
-                    val shapeText = elementsByLocal(shape, "t")
-                        .joinToString("") { it.textContent ?: "" }
-                        .let { normalize(it) }
-                    if (shapeText.isNotBlank()) texts += shapeText
+        val slides = slideEntries.map { (key, bytes) ->
+            val texts = mutableListOf<String>()
+            val parser = newParser(bytes)
+            var inShape = false
+            val shapeText = StringBuilder()
+            var event = parser.next()
+            while (event != XmlPullParser.END_DOCUMENT) {
+                when {
+                    event == XmlPullParser.START_TAG && parser.name == "sp" -> {
+                        inShape = true
+                        shapeText.setLength(0)
+                    }
+                    event == XmlPullParser.START_TAG && parser.name == "t" -> {
+                        val text = parser.nextText()
+                        if (inShape) shapeText.append(text)
+                    }
+                    event == XmlPullParser.END_TAG && parser.name == "sp" -> {
+                        val text = normalize(shapeText.toString())
+                        if (text.isNotBlank()) texts += text
+                        inShape = false
+                    }
                 }
-                if (texts.isEmpty()) {
-                    val fallback = normalize(elementsByLocal(doc, "t").joinToString(" ") { it.textContent ?: "" })
-                    if (fallback.isNotBlank()) texts += fallback
+                if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
+            }
+            if (texts.isEmpty()) {
+                // Fallback: every text run on the slide as one line.
+                val all = StringBuilder()
+                val fallbackParser = newParser(bytes)
+                var fallbackEvent = fallbackParser.next()
+                while (fallbackEvent != XmlPullParser.END_DOCUMENT) {
+                    if (fallbackEvent == XmlPullParser.START_TAG && fallbackParser.name == "t") {
+                        all.append(fallbackParser.nextText()).append(" ")
+                    }
+                    if (fallbackEvent != XmlPullParser.END_DOCUMENT) fallbackEvent = fallbackParser.next()
                 }
-                SlideData(slideNumber(key), texts)
-            }.getOrNull()
+                normalize(all.toString()).takeIf { it.isNotBlank() }?.let { texts += it }
+            }
+            SlideData(slideNumber(key), texts)
         }
         return PresentationData(slides)
     }
@@ -325,35 +407,97 @@ object OfficeParser {
 
     private fun parseOdf(entries: Map<String, ByteArray>): OfficeContent {
         val mime = entries["mimetype"]?.let { String(it, Charsets.UTF_8) } ?: ""
-        val doc = parseXml(entries.getValue("content.xml"))
+        val bytes = entries.getValue("content.xml")
         return when {
             mime.contains("spreadsheet") -> {
-                val table = elementsByLocal(doc, "table").firstOrNull()
                 val rows = mutableListOf<List<String>>()
-                if (table != null) {
-                    for (row in elementsByLocal(table, "table-row")) {
-                        if (rows.size >= MAX_SHEET_ROWS) break
-                        val cells = elementsByLocal(row, "table-cell").take(MAX_SHEET_COLS).map { cell ->
-                            normalize(cell.textContent ?: "")
+                val parser = newParser(bytes)
+                var inRow = false
+                var inCell = false
+                val cellText = StringBuilder()
+                var currentCells: MutableList<String>? = null
+                var event = parser.next()
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    when {
+                        event == XmlPullParser.START_TAG && parser.name == "table-row" -> {
+                            inRow = true
+                            currentCells = mutableListOf()
                         }
-                        rows += cells
+                        event == XmlPullParser.START_TAG && parser.name == "table-cell" -> {
+                            inCell = true
+                            cellText.setLength(0)
+                        }
+                        event == XmlPullParser.TEXT && inCell -> cellText.append(parser.text ?: "")
+                        event == XmlPullParser.END_TAG && parser.name == "table-cell" -> {
+                            currentCells?.add(normalize(cellText.toString()))
+                            if ((currentCells?.size ?: 0) >= MAX_SHEET_COLS) inCell = false else inCell = false
+                        }
+                        event == XmlPullParser.END_TAG && parser.name == "table-row" -> {
+                            val cells = currentCells
+                            if (inRow && cells != null && rows.size < MAX_SHEET_ROWS) rows += cells.toList()
+                            inRow = false
+                            currentCells = null
+                        }
                     }
+                    if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
                 }
                 OfficeContent.Sheet(SpreadsheetData(listOf(SheetData("Sheet 1", rows))))
             }
             mime.contains("presentation") -> {
-                val slides = elementsByLocal(doc, "draw-page").mapIndexed { index, page ->
-                    val texts = elementsByLocal(page, "p")
-                        .map { normalize(it.textContent ?: "") }
-                        .filter { it.isNotBlank() }
-                    SlideData(index + 1, texts)
+                val slides = mutableListOf<SlideData>()
+                val parser = newParser(bytes)
+                var currentTexts: MutableList<String>? = null
+                val paragraph = StringBuilder()
+                var event = parser.next()
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    when {
+                        event == XmlPullParser.START_TAG && parser.name == "draw-page" -> {
+                            currentTexts = mutableListOf()
+                        }
+                        event == XmlPullParser.START_TAG && (parser.name == "p" || parser.name == "h") -> paragraph.setLength(0)
+                        event == XmlPullParser.TEXT -> paragraph.append(parser.text ?: "")
+                        event == XmlPullParser.END_TAG && (parser.name == "p" || parser.name == "h") -> {
+                            val text = normalize(paragraph.toString())
+                            if (text.isNotBlank()) currentTexts?.add(text)
+                        }
+                        event == XmlPullParser.END_TAG && parser.name == "draw-page" -> {
+                            slides += SlideData(slides.size + 1, currentTexts?.toList() ?: emptyList())
+                            currentTexts = null
+                        }
+                    }
+                    if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
                 }
                 OfficeContent.Slides(PresentationData(slides))
             }
             else -> {
-                val blocks = elementsByLocal(doc, "p").map { OfficeTextBlock(normalize(it.textContent ?: "")) }
-                val headings = elementsByLocal(doc, "h").map { OfficeTextBlock(normalize(it.textContent ?: ""), 1) }
-                OfficeContent.Text((blocks + headings).filter { it.text.isNotBlank() })
+                val blocks = mutableListOf<OfficeTextBlock>()
+                val parser = newParser(bytes)
+                val paragraph = StringBuilder()
+                var heading = 0
+                var inParagraph = false
+                var event = parser.next()
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    when {
+                        event == XmlPullParser.START_TAG && parser.name == "p" -> {
+                            inParagraph = true
+                            heading = 0
+                            paragraph.setLength(0)
+                        }
+                        event == XmlPullParser.START_TAG && parser.name == "h" -> {
+                            inParagraph = true
+                            heading = 1
+                            paragraph.setLength(0)
+                        }
+                        event == XmlPullParser.TEXT && inParagraph -> paragraph.append(parser.text ?: "")
+                        event == XmlPullParser.END_TAG && (parser.name == "p" || parser.name == "h") -> {
+                            val text = normalize(paragraph.toString())
+                            if (text.isNotBlank()) blocks += OfficeTextBlock(text, heading)
+                            inParagraph = false
+                        }
+                    }
+                    if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
+                }
+                OfficeContent.Text(blocks)
             }
         }
     }

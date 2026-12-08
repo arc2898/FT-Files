@@ -14,5 +14,8 @@ java {
 }
 
 dependencies {
+    // XmlPullParser (same implementation Android bundles) for identical
+    // JVM/Android parsing behaviour — see OfficeParser KDoc.
+    implementation(libs.kxml)
     testImplementation(libs.junit)
 }

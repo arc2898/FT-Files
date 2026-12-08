@@ -80,6 +80,24 @@ class OfficeParserTest {
         assertEquals(listOf("Launch Plan"), slides.doc.slides[0].texts)
     }
 
+    @Test fun parsesRealGeneratedDocx() {
+        val stream = javaClass.getResourceAsStream("/sample.docx") ?: throw AssertionError("missing sample.docx fixture")
+        val content = OfficeParser.parseBest(stream)
+        val word = content as OfficeContent.Word
+        assertTrue(word.doc.blocks.any { it.text.contains("FT-Files Office Test") })
+        assertTrue(word.doc.blocks.any { it.text.contains("Hello from a real generated docx") })
+        assertTrue(word.doc.blocks.any { it.text.contains("Region") && it.text.contains("Sales") })
+    }
+
+    @Test fun parsesRealGeneratedXlsx() {
+        val stream = javaClass.getResourceAsStream("/sample.xlsx") ?: throw AssertionError("missing sample.xlsx fixture")
+        val content = OfficeParser.parseBest(stream)
+        val sheet = content as OfficeContent.Sheet
+        assertEquals("Data", sheet.doc.sheets[0].name)
+        assertEquals(listOf("Name", "Value"), sheet.doc.sheets[0].rows[0])
+        assertEquals(listOf("Alpha", "42"), sheet.doc.sheets[0].rows[1])
+    }
+
     @Test fun extensionDetection() {
         assertTrue(OfficeParser.isOfficeExtension("report.docx"))
         assertTrue(OfficeParser.isOfficeExtension("BOOK.XLSX"))

@@ -225,9 +225,40 @@ private fun GalleryImagePage(graph: AppGraph, entry: FileEntry) {
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(entry.locator) {
-                            detectTransformGestures { _, pan, zoom, _ ->
-                                scale = (scale * zoom).coerceIn(0.8f, 6f)
-                                offset += pan
+                            // Gesture arbitration: at 1x we consume nothing so the
+                            // HorizontalPager owns horizontal swipes (next/prev photo);
+                            // pinch (2+ fingers) zooms anywhere, and one-finger pan
+                            // only engages once zoomed in.
+                            awaitPointerEventScope {
+                                var lastCentroid: Offset? = null
+                                var lastDistance = 0f
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val changes = event.changes.filter { it.pressed }
+                                    if (changes.size >= 2) {
+                                        val centroid = changes.fold(Offset.Zero) { acc, c -> acc + c.position } / changes.size.toFloat()
+                                        val distance = (changes[0].position - changes[1].position).getDistance()
+                                        val previous = lastCentroid
+                                        if (previous != null && lastDistance > 0f && distance > 0f) {
+                                            scale = (scale * (distance / lastDistance)).coerceIn(0.8f, 6f)
+                                            offset += centroid - previous
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                        lastCentroid = centroid
+                                        lastDistance = distance
+                                    } else if (changes.size == 1 && scale > 1f) {
+                                        val change = changes[0]
+                                        val previous = lastCentroid
+                                        if (previous != null) {
+                                            offset += change.position - previous
+                                            change.consume()
+                                        }
+                                        lastCentroid = change.position
+                                    } else {
+                                        lastCentroid = changes.firstOrNull()?.position
+                                        if (changes.isEmpty()) lastDistance = 0f
+                                    }
+                                }
                             }
                         },
                     contentAlignment = Alignment.Center,
