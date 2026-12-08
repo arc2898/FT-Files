@@ -100,6 +100,38 @@ Implemented in code (NOT yet compiled — host pwsh spawn still failing):
 - Auto-adjust pass: Home categories adaptive columns (≥840dp → 4), explorer
   adaptive grid, wide ≥700dp persistent sidebar (existing).
 
+## Session 3 addendum — shell restored, session-2 compiled, device-verified
+
+- Host pwsh spawn recovered after server restart (emulator background session
+  was holding the job). `assembleDebug test lint` all **BUILD SUCCESSFUL**
+  with session-2 + session-3 code. New APK built and presented to user.
+- **GitHub:** public repo created + pushed: https://github.com/arc2898/FT-Files
+  (owner from `gh auth status`; commits ac4c78e → dd70511 → cebdc2a…).
+  Plugin index default + DeveloperInfo now point at arc2898/FT-Files.
+  Repo description shortened via `gh repo edit`.
+- **Emulator evidence (docs/evidence/00–15):** splash (new icon), onboarding
+  welcome/storage-granted/appearance/finish, home (real A:/B:/C: volumes,
+  fuse+ext4 detected), Android folders, Tools, Device Care (real RAM +
+  StorageStats), Settings (Dock behaviour), Capsule-compressed pill,
+  Vault create form. All taps via tools/verify-emulator.ps1.
+- **Physical device (FETOQ8TCXSLVIB5D):** APK installed successfully;
+  screenshots show Drive Details incl. new **Rename** row working and the
+  status-bar inset fix effective. Guided taps were unreliable because the
+  device was simultaneously in active personal use (one screenshot caught
+  the user's video app) — no further automated taps on the user's phone.
+- **Session-3 features (compiled, emulator/physical evidence as noted):**
+  status-bar inset padding app-wide; internal video player (custom glass
+  controls, seek/speed/fullscreen; MediaPlayer engine, LibVLC later);
+  side-scrollable image gallery (HorizontalPager over folder/media siblings);
+  category animations (staggered entrance + gentle float, respects
+  reduced-effects); drive rename (persisted labels); Media/Archives moved
+  from Settings into About; copy trimmed shorter-but-detailed in
+  onboarding/tools/vault/repo description.
+- **Icon:** user's chat attachment never reached the workspace
+  (`assets/source-icon-1024.png` absent) — launcher currently shows the
+  vector recreation (splash screenshot 00). User must drop the PNG at that
+  exact path; then run tools/icons/generate_launcher_icons.py + rebuild.
+
 ## Exact next action (when shell works)
 
 1. `git init`, add LICENSE canonical text, first checkpoint commit.

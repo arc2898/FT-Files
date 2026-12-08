@@ -71,6 +71,39 @@ tools/icons generator; plugins/index.json + publishing guide;
 PACKAGE_USAGE_STATS permission. Docs updated (STATUS addendum, FEATURES,
 NAVIGATION_MAP, DESIGN_SYSTEM, PLUGIN_ARCHITECTURE).
 
+## 2026-12-08 — Session 3: shell restored, repo shipped, third feature wave
+
+Server restart killed the stuck emulator shell session; pwsh spawns recovered
+immediately. Session-2 code compiled after 8 fixes (gradient attr, Long const,
+addPath pathData→List<PathNode> via PathParser.toNodes() — verified against
+the Compose 1.13 jar with javap, queryStatsForUid uid ints, missing imports,
+PluginsScreen graph param). assembleDebug+test+lint green; APK rebuilt.
+
+Git/gh: initialised repo, first commit, `gh repo create FT-Files --public
+--source=. --push` → https://github.com/arc2898/FT-Files (owner arc2898).
+Second commit pointed DeveloperInfo + plugin index default at the real repo;
+third commit (session-3 wave) pushed. Repo description shortened via gh.
+
+Emulator (tools/verify-emulator.ps1, WMI-launched so qemu stays out of the
+shell job): full walkthrough screenshots 00–15 in docs/evidence. Physical
+phone (tools/verify-physical.ps1): install Success; Drive Details + Rename
++ inset fix visible in screenshots; guided taps unreliable because the
+device was in active personal use (float tap coords also fixed in both
+scripts). No further taps automated on the user's phone.
+
+Session-3 code: app-wide statusBarsPadding (top-edge overlap fix — verified
+in screenshot 15); internal VideoPlayerScreen (MediaPlayer + custom glass
+controls/seek/speed/fullscreen, LibVLC later); ImageGalleryScreen
+(HorizontalPager siblings for file/SAF/MediaStore, per-page zoom/rotate);
+category animations (staggered entrance + float, reduced-effects aware);
+drive rename (persisted labels via ShellViewModel overrides, Drive Details
+dialog — sighted working on physical device); Media/Archives moved
+Settings→About; copy trimmed (onboarding, tools, vault, repo description).
+
+Icon: attached chat image never reached disk (`assets/source-icon-1024.png`
+absent on re-check) — launcher still shows the vector recreation. User must
+drop the PNG at that path; generator script is ready in tools/icons/.
+
 Files created this session: full Gradle project (settings/root/catalog/
 wrapper), 6 module build files, core:model (2 files + tests), designsystem
 (theme/tokens/icons/glass/common), storage (providers/registry/catalog/USB),
