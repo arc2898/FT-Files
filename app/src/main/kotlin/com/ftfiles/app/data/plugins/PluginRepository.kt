@@ -27,11 +27,8 @@ import org.json.JSONObject
  * no downloaded code ever executes inside FT-Files.
  */
 object PluginDefaults {
-    /**
-     * TODO(owner): replace "FT-Files/FT-Files" with the real GitHub owner/repo
-     * once created via `gh repo create` (see STATUS.md next actions).
-     */
-    const val DEFAULT_INDEX_URL = "https://raw.githubusercontent.com/FT-Files/FT-Files/main/plugins/index.json"
+    /** Default online plugin index (the project's own GitHub repository). */
+    const val DEFAULT_INDEX_URL = "https://raw.githubusercontent.com/arc2898/FT-Files/main/plugins/index.json"
     const val MAX_PACK_BYTES = 25L * 1024 * 1024
     const val MAX_INDEX_BYTES: Long = 1024L * 1024L
 }

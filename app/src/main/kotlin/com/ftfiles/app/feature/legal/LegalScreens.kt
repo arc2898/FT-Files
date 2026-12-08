@@ -37,15 +37,12 @@ import com.ftfiles.designsystem.theme.FtRadii
 import com.ftfiles.designsystem.theme.FtSpacing
 
 /**
- * Publisher identity shown in About / Privacy / Terms.
- *
- * TODO(owner): after the GitHub repository is created (see STATUS.md),
- * replace GITHUB_URL below with the real repository URL — About, Privacy
- * and Terms all read from this single object.
+ * Publisher identity shown in About / Privacy / Terms — sourced from the
+ * owner's public GitHub profile (arc2898). Single point of truth.
  */
 object DeveloperInfo {
-    const val PUBLISHER_NAME = "FT-Files Project"
-    const val GITHUB_URL = "https://github.com/FT-Files/FT-Files"
+    const val PUBLISHER_NAME = "arc"
+    const val GITHUB_URL = "https://github.com/arc2898/FT-Files"
     const val SUPPORT_EMAIL = ""
     const val EFFECTIVE_DATE = "8 December 2026"
 
