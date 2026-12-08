@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FT-Files foreground mark (108dp adaptive canvas, safe zone ~66dp centred):
+     soft shadow, back blue folder, front white folder. The exact supplied
+     artwork PNG replaces this vector at build time via tools/icons script. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- soft drop shadow of the front folder -->
+    <path
+        android:pathData="M33,44 L49,44 L56,52 L80,52 C82.2,52 84,53.8 84,56 L84,75 C84,77.2 82.2,79 80,79 L33,79 C30.8,79 29,77.2 29,75 L29,48 C29,45.8 30.8,44 33,44 Z"
+        android:fillColor="#33003A8C" />
+    <!-- back folder (mid blue) -->
+    <path
+        android:pathData="M31,36 L47,36 L54,44 L78,44 C80.2,44 82,45.8 82,48 L82,67 C82,69.2 80.2,71 78,71 L31,71 C28.8,71 27,69.2 27,67 L27,40 C27,37.8 28.8,36 31,36 Z"
+        android:fillColor="#62B6FF" />
+    <!-- front folder (white) -->
+    <path
+        android:pathData="M30,42 L46,42 L53,50 L77,50 C79.2,50 81,51.8 81,54 L81,73 C81,75.2 79.2,77 77,77 L30,77 C27.8,77 26,75.2 26,73 L26,46 C26,43.8 27.8,42 30,42 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

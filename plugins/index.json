@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "generatedBy": "FT-Files plugin repository",
+  "note": "Publish packs by adding entries here. Each entry: id, name, version, author, description, kind (icon-pack), url (HTTPS zip), sha256 (hex of the zip file), sizeBytes. The app verifies the checksum before installing and refuses mismatches.",
+  "plugins": []
+}

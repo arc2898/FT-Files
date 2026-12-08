@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FT-Files launcher background: diagonal blue gradient echoing the layered-folder artwork. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:startColor="#5EB8FF"
+        android:endColor="#0B5CFF"
+        android:type="linear"
+        android:angle="315" />
+</shape>
