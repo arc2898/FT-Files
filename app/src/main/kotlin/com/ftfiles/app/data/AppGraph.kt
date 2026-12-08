@@ -1,8 +1,12 @@
 package com.ftfiles.app.data
 
 import android.content.Context
+import com.ftfiles.app.data.googledrive.GoogleDriveAccounts
+import com.ftfiles.app.data.googledrive.GoogleDriveProvider
+import com.ftfiles.app.data.googledrive.GoogleDriveSyncManager
 import com.ftfiles.app.data.plugins.PluginRepository
 import com.ftfiles.app.data.vault.VaultManager
+import com.ftfiles.storage.ShizukuStorageProvider
 import com.ftfiles.storage.FileStorageProvider
 import com.ftfiles.storage.SafStorageProvider
 import com.ftfiles.storage.StorageProvider
@@ -24,12 +28,23 @@ class AppGraph(applicationContext: Context) {
     val operationManager: OperationManager = OperationManager(scope)
     val vaultManager: VaultManager = VaultManager(context)
     val pluginRepository: PluginRepository = PluginRepository(context)
+    val googleDriveAccounts: GoogleDriveAccounts = GoogleDriveAccounts(context)
+    val googleDriveSync: GoogleDriveSyncManager = GoogleDriveSyncManager(
+        accounts = googleDriveAccounts,
+        history = historyRepository,
+        settingsState = settingsRepository.settingsState,
+    ).also { it.start(scope) }
 
     val fileStorageProvider: FileStorageProvider = FileStorageProvider()
     val safStorageProvider: SafStorageProvider = SafStorageProvider(context)
 
     fun providerFor(providerId: String): StorageProvider = when (providerId) {
         com.ftfiles.core.model.Providers.SAF_TREE -> safStorageProvider
+        com.ftfiles.core.model.Providers.GOOGLE_DRIVE -> GoogleDriveProvider(googleDriveAccounts) {
+            val current = settingsRepository.settingsState.value
+            (current?.googleOAuthClientId.orEmpty()) to (current?.googleOAuthClientSecret.orEmpty())
+        }
+        com.ftfiles.core.model.Providers.SHIZUKU -> ShizukuStorageProvider()
         else -> fileStorageProvider
     }
 }

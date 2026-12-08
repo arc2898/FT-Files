@@ -23,11 +23,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -60,13 +64,44 @@ fun FtGlassSurface(
     shape: Shape = RoundedCornerShape(percent = 50),
     fullEffects: Boolean = true,
     contentAlignment: Alignment = Alignment.Center,
+    interactive: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val alpha = if (fullEffects) FtGlass.SURFACE_ALPHA_FULL else FtGlass.SURFACE_ALPHA_REDUCED
     val surfaceColor = scheme.surface.copy(alpha = alpha)
+    // Reflection physics: a specular highlight follows the pointer and the
+    // surface springs down on press — light-reactive glass, no fake blur.
+    var pointerOffset by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var pressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (interactive && pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "glassPress",
+    )
+    val interactiveModifier = if (interactive) {
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull()
+                    pointerOffset = change?.position
+                    pressed = change?.pressed == true
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
+    val borderColor = if (interactive && pressed) {
+        scheme.onSurface.copy(alpha = 0.22f)
+    } else {
+        scheme.onSurface.copy(alpha = FtGlass.BORDER_ALPHA)
+    }
     Box(
         modifier = modifier
+            .then(interactiveModifier)
+            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .shadow(
                 elevation = if (fullEffects) 14.dp else 3.dp,
                 shape = shape,
@@ -75,7 +110,7 @@ fun FtGlassSurface(
             )
             .clip(shape)
             .background(surfaceColor)
-            .border(1.dp, scheme.onSurface.copy(alpha = FtGlass.BORDER_ALPHA), shape),
+            .border(1.dp, borderColor, shape),
         contentAlignment = contentAlignment,
     ) {
         // Soft top highlight ridge — pass-through overlay.
@@ -91,6 +126,24 @@ fun FtGlassSurface(
                     ),
                 ),
         )
+        // Pointer-tracked specular reflection (the "light follows finger" cue).
+        if (interactive && pointerOffset != null) {
+            val centre = pointerOffset!!
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (pressed) 0.30f else 0.16f),
+                                Color.Transparent,
+                            ),
+                            center = centre,
+                            radius = 260f,
+                        ),
+                    ),
+            )
+        }
         content()
     }
 }
@@ -117,6 +170,7 @@ fun FtGlassDock(
         modifier = modifier,
         shape = RoundedCornerShape(percent = 50),
         fullEffects = fullEffects,
+        interactive = true,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = FtSpacing.xs, vertical = FtSpacing.xs),
@@ -195,7 +249,7 @@ fun FtCompressedPill(
     fullEffects: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    FtGlassSurface(modifier = modifier, shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects) {
+    FtGlassSurface(modifier = modifier, shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects, interactive = true) {
         Row(
             modifier = Modifier.padding(horizontal = FtSpacing.sm, vertical = FtSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +305,7 @@ fun FtMinimalDock(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FtGlassSurface(shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects) {
+        FtGlassSurface(shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects, interactive = true) {
             Box(
                 modifier = Modifier
                     .size(56.dp)
@@ -263,7 +317,7 @@ fun FtMinimalDock(
                 Icon(currentIcon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(25.dp))
             }
         }
-        FtGlassSurface(shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects) {
+        FtGlassSurface(shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects, interactive = true) {
             Box(
                 modifier = Modifier
                     .size(56.dp)

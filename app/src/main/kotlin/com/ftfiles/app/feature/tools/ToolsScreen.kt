@@ -54,6 +54,8 @@ fun ToolsScreen(
     val scheme = MaterialTheme.colorScheme
     var usbCount by remember { mutableStateOf<Int?>(null) }
     val history by graph.historyRepository.state.collectAsStateWithLifecycle()
+    val settingsForTools by graph.settingsRepository.settingsState.collectAsStateWithLifecycle()
+    val advancedVisible = settingsForTools?.advancedToolsVisible ?: false
 
     LaunchedEffect(Unit) {
         usbCount = withContext(Dispatchers.IO) { UsbCatalog.enumerate(context).size }
@@ -70,6 +72,7 @@ fun ToolsScreen(
             Text("Storage workstation utilities for this device", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
 
+        if (advancedVisible) {
         item {
             FtSectionHeader(title = "USB & disks")
             Spacer(Modifier.height(FtSpacing.sm))
@@ -100,6 +103,7 @@ fun ToolsScreen(
                 }
             }
         }
+        }
 
         item {
             FtSectionHeader(title = "Files & diagnostics")
@@ -112,13 +116,15 @@ fun ToolsScreen(
                         subtitle = "Browse and extract ZIP archives",
                         onClick = { onOpenRoute("archives") },
                     )
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    ToolRow(
-                        icon = FtIcons.Cpu,
-                        title = "Storage Inspector",
-                        subtitle = "Volumes, permissions and device diagnostics",
-                        onClick = { onOpenRoute("inspector") },
-                    )
+                    if (advancedVisible) {
+                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                        ToolRow(
+                            icon = FtIcons.Cpu,
+                            title = "Storage Inspector",
+                            subtitle = "Volumes, permissions and device diagnostics",
+                            onClick = { onOpenRoute("inspector") },
+                        )
+                    }
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                     ToolRow(
                         icon = FtIcons.Refresh,

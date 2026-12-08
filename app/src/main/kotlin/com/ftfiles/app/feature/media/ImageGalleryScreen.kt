@@ -7,7 +7,10 @@ import android.provider.DocumentsContract
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +62,7 @@ import com.ftfiles.storage.MediaStoreCatalog
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -75,6 +81,8 @@ fun ImageGalleryScreen(
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var shareError by remember(locator) { mutableStateOf<String?>(null) }
+    var showGrid by remember(locator) { mutableStateOf(false) }
+    val galleryScope = rememberCoroutineScope()
 
     val siblingsState = produceState<List<FileEntry>>(initialValue = listOf(baseEntry(locator, providerId, name)), locator, providerId) {
         value = withContext(Dispatchers.IO) {
@@ -96,7 +104,11 @@ fun ImageGalleryScreen(
             }.ifBlank { null },
             onBack = onBack,
             actions = {
-                FtCircleIconButton(icon = FtIcons.Refresh, contentDescription = "Rotate image", onClick = { /* rotation is per-page below */ })
+                FtCircleIconButton(
+                    icon = if (showGrid) FtIcons.List else FtIcons.Grid,
+                    contentDescription = if (showGrid) "Slideshow view" else "Photo grid",
+                    onClick = { showGrid = !showGrid },
+                )
                 Spacer(Modifier.width(FtSpacing.xs))
                 FtCircleIconButton(
                     icon = FtIcons.Share,
@@ -108,13 +120,63 @@ fun ImageGalleryScreen(
             },
         )
 
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f)),
-            beyondViewportPageCount = 1,
-        ) { page ->
-            val entry = siblings.getOrNull(page) ?: currentEntry
-            GalleryImagePage(graph = graph, entry = entry)
+        Box(modifier = Modifier.fillMaxSize()) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.96f)),
+                beyondViewportPageCount = 1,
+            ) { page ->
+                val entry = siblings.getOrNull(page) ?: currentEntry
+                GalleryImagePage(graph = graph, entry = entry)
+            }
+
+            if (showGrid) {
+                Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Text(
+                        "All photos · tap to jump",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(FtSpacing.md),
+                    )
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 104.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(FtSpacing.md),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(FtSpacing.xs),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(FtSpacing.xs),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(siblings.size) { index ->
+                            val entry = siblings[index]
+                            val thumb by rememberFileThumbnail(context, entry, maxPx = 220)
+                            Box(
+                                modifier = Modifier
+                                    .aspectRatio(1f)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                    .clickable {
+                                        galleryScope.launch {
+                                            pagerState.animateScrollToPage(index)
+                                            showGrid = false
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val bmp = thumb
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = entry.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Icon(FtIcons.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

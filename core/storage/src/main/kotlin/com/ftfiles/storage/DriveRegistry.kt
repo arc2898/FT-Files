@@ -61,7 +61,11 @@ object AccessChecker {
  */
 object DriveRegistry {
 
-    fun enumerate(context: Context, snapshot: AccessSnapshot): List<DriveInfo> {
+    fun enumerate(
+        context: Context,
+        snapshot: AccessSnapshot,
+        driveAccounts: List<Pair<String, String>> = emptyList(),
+    ): List<DriveInfo> {
         val drives = mutableListOf<DriveInfo>()
 
         val volumes: List<StorageVolume> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -161,6 +165,20 @@ object DriveRegistry {
                 kind = StorageKind.SAF_TREE,
                 rootLocator = safUri,
                 providerId = Providers.SAF_TREE,
+                isRemovable = false,
+                accessState = StorageAccessState.READ_WRITE,
+            )
+        }
+
+        // Each connected Google Drive account mounts as its own network drive.
+        driveAccounts.forEach { (accountId, label) ->
+            drives += DriveInfo(
+                id = "gdrive:$accountId",
+                letter = 'A', // placeholder; assigned below
+                label = label,
+                kind = StorageKind.NETWORK,
+                rootLocator = "gdrive:$accountId:root",
+                providerId = Providers.GOOGLE_DRIVE,
                 isRemovable = false,
                 accessState = StorageAccessState.READ_WRITE,
             )

@@ -15,6 +15,8 @@ object Providers {
     const val SAF_TREE = "saf-tree"
     const val MEDIA_STORE = "media-store"
     const val APP_PRIVATE = "app-private"
+    const val GOOGLE_DRIVE = "google-drive"
+    const val SHIZUKU = "shizuku"
 }
 
 enum class StorageAccessState {

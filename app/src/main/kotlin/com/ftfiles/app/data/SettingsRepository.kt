@@ -47,6 +47,13 @@ enum class FtDockBehaviour(val label: String) {
     MINIMAL("Minimal"),
 }
 
+/** Global motion behaviour: FULL = entrances/float/transitions, REDUCED = instant UI, OFF = no animation. */
+enum class FtAnimationLevel(val label: String) {
+    FULL("Full"),
+    REDUCED("Reduced"),
+    OFF("Off"),
+}
+
 /** Every field here changes real app behaviour and is persisted (spec §5.6). */
 data class FtSettings(
     val onboardingCompleted: Boolean = false,
@@ -61,6 +68,17 @@ data class FtSettings(
     val pluginIndexUrl: String = "",
     /** Id of the active online icon pack, or "" for the built-in FT Line pack. */
     val activeIconPackId: String = "",
+    val animationLevel: FtAnimationLevel = FtAnimationLevel.FULL,
+    val pageTransitions: Boolean = true,
+    /** App language tag: "" = system, "en", "es". Applied via LocaleManager (API 33+). */
+    val appLanguage: String = "",
+    /** When false, rarely-used advanced tools are hidden from Tools/Home/sidebar. */
+    val advancedToolsVisible: Boolean = false,
+    /** Google OAuth Android client id for Drive sign-in (user-provided, per Google Console). */
+    val googleOAuthClientId: String = "",
+    val googleOAuthClientSecret: String = "",
+    /** Google Drive polling interval in minutes (0 = manual/refresh-only). */
+    val driveSyncMinutes: Int = 5,
     val defaultView: FtDefaultView = FtDefaultView.LIST,
     val defaultSort: FtSortMode = FtSortMode.NAME_ASC,
     val showHiddenFiles: Boolean = false,
@@ -111,6 +129,13 @@ class SettingsRepository(
         val DOCK_BEHAVIOUR = stringPreferencesKey("dock_behaviour")
         val PLUGIN_INDEX_URL = stringPreferencesKey("plugin_index_url")
         val ACTIVE_ICON_PACK = stringPreferencesKey("active_icon_pack_id")
+        val ANIMATION_LEVEL = stringPreferencesKey("animation_level")
+        val PAGE_TRANSITIONS = booleanPreferencesKey("page_transitions")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val ADVANCED_TOOLS = booleanPreferencesKey("advanced_tools_visible")
+        val GOOGLE_CLIENT_ID = stringPreferencesKey("google_oauth_client_id")
+        val GOOGLE_CLIENT_SECRET = stringPreferencesKey("google_oauth_client_secret")
+        val DRIVE_SYNC_MINUTES = intPreferencesKey("drive_sync_minutes")
         val DEFAULT_VIEW = stringPreferencesKey("default_view")
         val DEFAULT_SORT = stringPreferencesKey("default_sort")
         val SHOW_HIDDEN = booleanPreferencesKey("show_hidden_files")
@@ -141,6 +166,13 @@ class SettingsRepository(
                 dockBehaviour = prefs[Keys.DOCK_BEHAVIOUR]?.let { runCatching { FtDockBehaviour.valueOf(it) }.getOrNull() } ?: FtDockBehaviour.DOCK,
                 pluginIndexUrl = prefs[Keys.PLUGIN_INDEX_URL] ?: "",
                 activeIconPackId = prefs[Keys.ACTIVE_ICON_PACK] ?: "",
+                animationLevel = prefs[Keys.ANIMATION_LEVEL]?.let { runCatching { FtAnimationLevel.valueOf(it) }.getOrNull() } ?: FtAnimationLevel.FULL,
+                pageTransitions = prefs[Keys.PAGE_TRANSITIONS] ?: true,
+                appLanguage = prefs[Keys.APP_LANGUAGE] ?: "",
+                advancedToolsVisible = prefs[Keys.ADVANCED_TOOLS] ?: false,
+                googleOAuthClientId = prefs[Keys.GOOGLE_CLIENT_ID] ?: "",
+                googleOAuthClientSecret = prefs[Keys.GOOGLE_CLIENT_SECRET] ?: "",
+                driveSyncMinutes = prefs[Keys.DRIVE_SYNC_MINUTES] ?: 5,
                 defaultView = prefs[Keys.DEFAULT_VIEW]?.let { runCatching { FtDefaultView.valueOf(it) }.getOrNull() } ?: FtDefaultView.LIST,
                 defaultSort = prefs[Keys.DEFAULT_SORT]?.let { runCatching { FtSortMode.valueOf(it) }.getOrNull() } ?: FtSortMode.NAME_ASC,
                 showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
@@ -171,6 +203,13 @@ class SettingsRepository(
             prefs[Keys.DOCK_BEHAVIOUR] = after.dockBehaviour.name
             prefs[Keys.PLUGIN_INDEX_URL] = after.pluginIndexUrl
             prefs[Keys.ACTIVE_ICON_PACK] = after.activeIconPackId
+            prefs[Keys.ANIMATION_LEVEL] = after.animationLevel.name
+            prefs[Keys.PAGE_TRANSITIONS] = after.pageTransitions
+            prefs[Keys.APP_LANGUAGE] = after.appLanguage
+            prefs[Keys.ADVANCED_TOOLS] = after.advancedToolsVisible
+            prefs[Keys.GOOGLE_CLIENT_ID] = after.googleOAuthClientId
+            prefs[Keys.GOOGLE_CLIENT_SECRET] = after.googleOAuthClientSecret
+            prefs[Keys.DRIVE_SYNC_MINUTES] = after.driveSyncMinutes
             prefs[Keys.DEFAULT_VIEW] = after.defaultView.name
             prefs[Keys.DEFAULT_SORT] = after.defaultSort.name
             prefs[Keys.SHOW_HIDDEN] = after.showHiddenFiles

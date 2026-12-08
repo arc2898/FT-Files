@@ -2,9 +2,14 @@ package com.ftfiles.app.ui
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -78,6 +83,7 @@ import com.ftfiles.app.feature.media.ImageGalleryScreen
 import com.ftfiles.app.feature.media.ImageViewerScreen
 import com.ftfiles.app.feature.media.PdfViewerScreen
 import com.ftfiles.app.feature.media.VideoPlayerScreen
+import com.ftfiles.app.feature.office.OfficeViewerScreen
 import com.ftfiles.app.feature.onboarding.OnboardingScreen
 import com.ftfiles.app.feature.onboarding.PermissionsScreen
 import com.ftfiles.app.feature.plugins.PluginsScreen
@@ -255,6 +261,8 @@ private fun MainShell(graph: AppGraph) {
         navigateRoute("pdf/${enc(providerId)}/${enc(locator)}?name=${enc(name)}")
     fun goVideo(locator: String, providerId: String, name: String) =
         navigateRoute("video/${enc(providerId)}/${enc(locator)}?name=${enc(name)}")
+    fun goOffice(locator: String, providerId: String, name: String) =
+        navigateRoute("office/${enc(providerId)}/${enc(locator)}?name=${enc(name)}")
     fun goSearch(providerId: String, locator: String, title: String) =
         navigateRoute("search?provider=${enc(providerId)}&locator=${enc(locator)}&title=${enc(title)}")
 
@@ -286,9 +294,29 @@ private fun MainShell(graph: AppGraph) {
         }
     }
 
+    val transitionsEnabled = (settings?.pageTransitions ?: true) &&
+        settings?.animationLevel != com.ftfiles.app.data.FtAnimationLevel.OFF
+    val navEnter: EnterTransition = if (transitionsEnabled) {
+        fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 3 }
+    } else {
+        EnterTransition.None
+    }
+    val navExit: ExitTransition = if (transitionsEnabled) {
+        fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { -it / 3 }
+    } else {
+        ExitTransition.None
+    }
+
     @Composable
     fun NavGraph() {
-        NavHost(navController = navController, startDestination = "home") {
+        NavHost(
+            navController = navController,
+            startDestination = "home",
+            enterTransition = { navEnter },
+            exitTransition = { navExit },
+            popEnterTransition = { navEnter },
+            popExitTransition = { navExit },
+        ) {
             composable("home") {
                 HomeScreen(
                     graph = graph,
@@ -307,6 +335,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenImage = { locator, providerId, name -> goImage(locator, providerId, name) },
                     onOpenPdf = { locator, providerId, name -> goPdf(locator, providerId, name) },
                     onOpenVideo = { locator, providerId, name -> goVideo(locator, providerId, name) },
+                    onOpenOffice = { locator, providerId, name -> goOffice(locator, providerId, name) },
                     onOpenDrawer = if (drawerState.isClosed) {
                         { scope.launch { drawerState.open() } }
                     } else null,
@@ -378,6 +407,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
                     onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
+                    onOpenOffice = { loc, prov, name -> goOffice(loc, prov, name) },
                 )
             }
             composable("drive/{driveId}") { entry ->
@@ -403,6 +433,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
                     onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
+                    onOpenOffice = { loc, prov, name -> goOffice(loc, prov, name) },
                     onOpenPermissions = { navigateRoute("permissions") },
                 )
             }
@@ -414,6 +445,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
                     onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
+                    onOpenOffice = { loc, prov, name -> goOffice(loc, prov, name) },
                 )
             }
             composable("favorites") {
@@ -424,6 +456,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
                     onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
+                    onOpenOffice = { loc, prov, name -> goOffice(loc, prov, name) },
                 )
             }
             composable("search?provider={provider}&locator={locator}&title={title}") { entry ->
@@ -439,6 +472,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
                     onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
+                    onOpenOffice = { loc, prov, name -> goOffice(loc, prov, name) },
                     onOpenPermissions = { navigateRoute("permissions") },
                 )
             }
@@ -453,6 +487,15 @@ private fun MainShell(graph: AppGraph) {
             }
             composable("pdf/{provider}/{locator}?name={name}") { entry ->
                 PdfViewerScreen(
+                    graph = graph,
+                    locator = entry.arguments?.getString("locator") ?: "",
+                    providerId = entry.arguments?.getString("provider") ?: Providers.FILE,
+                    name = entry.arguments?.getString("name") ?: "Document",
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable("office/{provider}/{locator}?name={name}") { entry ->
+                OfficeViewerScreen(
                     graph = graph,
                     locator = entry.arguments?.getString("locator") ?: "",
                     providerId = entry.arguments?.getString("provider") ?: Providers.FILE,
@@ -534,6 +577,7 @@ private fun MainShell(graph: AppGraph) {
                     currentRoute = currentRoute,
                     onNavigate = ::handleSidebarDestination,
                     modifier = Modifier.width(276.dp),
+                    advancedVisible = settings?.advancedToolsVisible ?: false,
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     NavGraph()
@@ -554,6 +598,7 @@ private fun MainShell(graph: AppGraph) {
                         currentRoute = currentRoute,
                         onNavigate = ::handleSidebarDestination,
                         modifier = Modifier.width(300.dp),
+                        advancedVisible = settings?.advancedToolsVisible ?: false,
                     )
                 },
             ) {
@@ -582,7 +627,26 @@ private fun MainShell(graph: AppGraph) {
                                 )
                             }
                             FtDockBehaviour.CAPSULE -> {
-                                AnimatedContent(
+                                if (settings?.animationLevel == com.ftfiles.app.data.FtAnimationLevel.OFF) {
+                                    if (dockExpanded) {
+                                        FtGlassDock(
+                                            items = dockItems,
+                                            selectedId = selectedTab,
+                                            onSelect = { item -> navigateTab(item.id) },
+                                            showLabels = false,
+                                            fullEffects = settings?.fullEffects ?: true,
+                                            hapticsEnabled = settings?.haptics ?: true,
+                                        )
+                                    } else {
+                                        FtCompressedPill(
+                                            currentIcon = tabIconFor(selectedTab),
+                                            currentLabel = tabLabelFor(selectedTab),
+                                            onExpand = { dockExpanded = true },
+                                            onOpenSettings = { navigateTab("settings") },
+                                            fullEffects = settings?.fullEffects ?: true,
+                                        )
+                                    }
+                                } else AnimatedContent(
                                     targetState = dockExpanded,
                                     transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.85f)) togetherWith fadeOut() },
                                     label = "capsuleDock",

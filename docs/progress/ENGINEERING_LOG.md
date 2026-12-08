@@ -104,6 +104,46 @@ Icon: attached chat image never reached disk (`assets/source-icon-1024.png`
 absent on re-check) — launcher still shows the vector recreation. User must
 drop the PNG at that path; generator script is ready in tools/icons/.
 
+## 2026-12-08 — Session 4: icon, office, Drive, Shizuku, polish wave
+
+User dropped assets/source-icon-1024.png (1.28 MB). pip-installed Pillow,
+generated legacy + adaptive densities; repointed anydpi layers to the PNG
+artwork (transparent fg, vector monochrome). Launcher screenshot confirms
+the new FT Files icon (duplicate shortcut on emulator = two installs).
+
+LibreOffice: sparse blobless clone (android/kit/include, 17.8 MB, HEAD
+5d0d470) into gitignored third_party/libreoffice-core + honest evaluation
+doc. Shipped :engines:office (pure-JVM OOXML/ODF parser; subtree-scoped
+DOM walk after first test failure exposed whole-document search bug) +
+OfficeViewerScreen (word blocks, sheet grid, slide pager). Clone-free
+fallback keeps the app shippable today; full LibreOfficeKit build is a
+documented Linux-CI milestone, not a Windows session task.
+
+Google Drive: PKCE auth + Keystore-wrapped refresh tokens + userinfo email,
+Drive v3 provider behind StorageProvider (gdrive:<account>:<fileId>),
+per-account mounted drives in DriveRegistry, changes.list polling sync with
+tool-event logging. Needs user's own Android OAuth client id to exercise.
+
+Shizuku: api+provider 13.1.5 (verified latest stable; class rikka.shizuku),
+reflective newProcess (private in 13.x — verified via javap), shell-backed
+provider for Android/data+obb, Settings status/permission flow, packages
+screen "Open with Shizuku". Lint needed app-module deps for the manifest
+provider class.
+
+Also: status-bar inset verification (screenshot 15/17), description copy
+trims, internal video player + side-swipe gallery + gallery grid, category
+animations, drive rename (sighted on physical phone), Media/Archives moved
+to About, animation/transition/language settings, advanced-tools gating,
+pointer-tracked glass reflection physics, explorer address line + Modified
+toggle + folder dates, selection-bar Compress + create-archive flow,
+category/library grid toggles.
+
+Verification actually run: assembleDebug+test+lint ✅ (20 unit tests),
+emulator screenshots 00–17, install Success on emulator AND physical phone
+(latest APK both). Git: session commits pushed to arc2898/FT-Files.
+Interaction-verified pending: video playback of a real file, Drive sign-in
+round-trip, Shizuku permutation on a Shizuku-running device.
+
 Files created this session: full Gradle project (settings/root/catalog/
 wrapper), 6 module build files, core:model (2 files + tests), designsystem
 (theme/tokens/icons/glass/common), storage (providers/registry/catalog/USB),

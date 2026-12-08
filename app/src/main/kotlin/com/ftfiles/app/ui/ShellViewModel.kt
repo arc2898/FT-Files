@@ -36,6 +36,11 @@ class ShellViewModel(private val graph: AppGraph) : ViewModel() {
                 if (current != null) refreshInternal(current)
             }
         }
+        viewModelScope.launch {
+            graph.googleDriveAccounts.accounts.collect {
+                settings.value?.let { current -> refreshInternal(current) }
+            }
+        }
     }
 
     fun refresh() {
@@ -46,7 +51,7 @@ class ShellViewModel(private val graph: AppGraph) : ViewModel() {
     private suspend fun refreshInternal(settings: FtSettings) {
         withContext(Dispatchers.IO) {
             val snap = AccessChecker.snapshot(graph.context, settings.safTreeUri)
-            val enumerated = DriveRegistry.enumerate(graph.context, snap)
+            val enumerated = DriveRegistry.enumerate(graph.context, snap, graph.googleDriveAccounts.summaries())
             _snapshot.value = snap
             _drives.value = applyLetters(enumerated, settings)
         }

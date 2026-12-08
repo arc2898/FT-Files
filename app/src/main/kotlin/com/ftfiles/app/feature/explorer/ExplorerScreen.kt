@@ -100,6 +100,7 @@ fun ExplorerScreen(
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
     onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenOffice: (locator: String, providerId: String, name: String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -144,6 +145,7 @@ fun ExplorerScreen(
             onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
             onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
             onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
+            onOpenOffice = { onOpenOffice(it.locator, it.providerId, it.name) },
         )
     }
 
@@ -272,6 +274,29 @@ fun ExplorerScreen(
                     onValueChange = vm::setQuery,
                     placeholder = "Search in this folder",
                 )
+                Spacer(Modifier.height(FtSpacing.xxs))
+                // Current folder address — always visible under search, copyable.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = displayAddress(state),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                    FtCircleIconButton(
+                        icon = FtIcons.Copy,
+                        contentDescription = "Copy folder address",
+                        onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(displayAddress(state)))
+                            scope.launch { snackbarHostState.showSnackbar("Folder address copied") }
+                        },
+                        containerColor = scheme.surfaceVariant.copy(alpha = 0.55f),
+                    )
+                }
                 Spacer(Modifier.height(FtSpacing.xs))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -284,6 +309,20 @@ fun ExplorerScreen(
                         color = scheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = {
+                            vm.setSortMode(
+                                if (state.sortMode == FtSortMode.MODIFIED_DESC) FtSortMode.MODIFIED_ASC else FtSortMode.MODIFIED_DESC,
+                            )
+                        },
+                    ) {
+                        Icon(FtIcons.Clock, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(FtSpacing.xxs))
+                        Text(
+                            if (state.sortMode == FtSortMode.MODIFIED_ASC) "Modified ↑" else "Modified ↓",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                     TextButton(onClick = { sortOpen = true }) {
                         Icon(FtIcons.Sort, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(FtSpacing.xxs))
@@ -435,6 +474,10 @@ fun ExplorerScreen(
                     SelectionAction(FtIcons.Trash, "Delete", tint = scheme.error) { requestDelete(selected) }
                     SelectionAction(FtIcons.Share, "Share") {
                         shareEntries(context, selected, state.rootLocator) { errorMessage = it }
+                    }
+                    SelectionAction(FtIcons.Archive, "Compress") {
+                        vm.compressEntries(selected)
+                        vm.clearSelection()
                     }
                     if (selected.size == 1) {
                         SelectionAction(FtIcons.Star, "Favorite") { vm.toggleFavorite(selected.first()) }
@@ -830,6 +873,28 @@ private fun shareEntries(
         context.startActivity(Intent.createChooser(intent, "Share ${entries.size} items"))
     } catch (_: Exception) {
         onError("No app available to share these items.")
+    }
+}
+
+/** Human-clear folder address for the line under search. */
+private fun displayAddress(state: ExplorerUiState): String {
+    val currentLocator = state.current?.locator ?: state.rootLocator
+    return when (state.providerId) {
+        Providers.SAF_TREE -> {
+            val docId = runCatching {
+                android.provider.DocumentsContract.getDocumentId(android.net.Uri.parse(currentLocator))
+            }.getOrNull()
+            val relative = docId?.substringAfter(':', docId)?.replace("%3A", ":") ?: state.rootTitle
+            val volume = docId?.substringBefore(':', "") ?: ""
+            val prefix = when (volume) {
+                "", "primary" -> "/storage/emulated/0"
+                else -> "/storage/$volume"
+            }
+            if (relative.isBlank() || relative == volume) prefix else "$prefix/$relative"
+        }
+        "google-drive" -> "Google Drive · ${state.current?.label ?: state.rootTitle}"
+        "shizuku" -> currentLocator
+        else -> currentLocator
     }
 }
 

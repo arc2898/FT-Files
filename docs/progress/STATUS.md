@@ -132,6 +132,44 @@ Implemented in code (NOT yet compiled — host pwsh spawn still failing):
   vector recreation (splash screenshot 00). User must drop the PNG at that
   exact path; then run tools/icons/generate_launcher_icons.py + rebuild.
 
+## Session 4 addendum — user wave 3 (built, tested, installed on both devices)
+
+- **Icon:** user's PNG was dropped at `assets/source-icon-1024.png`; all
+  densities generated (Pillow) and adaptive layers repointed — launcher
+  screenshot (evidence/16) shows the new FT Files artwork on the emulator
+  home screen (duplicate shortcut = two installs, harmless).
+- **LibreOffice:** sparse blobless clone at third_party/libreoffice-core
+  (17.8 MB, gitignored) + evaluation in docs/office/LIBREOFFICE.md.
+  Shipped instead: `:engines:office` OOXML/ODF text/cell/slide renderer +
+  OfficeViewerScreen (unit-tested, 20 tests total now).
+- **Google Drive:** PKCE OAuth (user-supplied Android client id), Keystore-
+  wrapped refresh tokens, Drive API v3 provider (list/read/write/rename/
+  delete/copy/move), per-account mounted drives, changes.list polling sync
+  (docs/storage/GOOGLE_DRIVE.md). Not device-verified end-to-end (needs the
+  user's OAuth client + sign-in approval).
+- **Android/data+obb:** Shizuku backend (api/provider 13.1.5, reflective
+  newProcess, manifest provider) + Settings status/permission flow +
+  "Open with Shizuku" in Android packages. Compile-verified; runtime needs
+  a device with Shizuku installed/running.
+- **Settings:** Animations (Full/Reduced/Off), Page transitions, Language
+  (system/en/es via LocaleManager + locales_config), Advanced-tools toggle
+  gating Tools/Home/sidebar advanced entries (default hidden = "normal"
+  file-manager look), Google Drive section.
+- **Glass dock physics:** pointer-tracked specular reflection + press spring
+  on FtGlassSurface (dock/pill/minimal interactive).
+- **Compression visible:** Explorer selection-bar Compress + Archive
+  Manager create-from-files flow (SAF destination, tracked progress).
+- **Explorer clarity:** address line under search (copyable), Modified sort
+  quick-toggle, folder dates in subtitles.
+- **Grids:** Category + Library list/grid toggles; gallery grid overview
+  (tap thumbnail to jump); side-swipe already via pager.
+- Copy trimmed (onboarding/tools/vault/repo description via gh).
+- Verification: assembleDebug+test+lint ✅ (20 unit tests), emulator
+  screenshots 16–17, latest APK installed on emulator AND physical phone
+  (install Success on both). Video playback and Drive/Shizuku runtime
+  paths remain device-interaction-verified-pending (no test media/account
+  in this session).
+
 ## Exact next action (when shell works)
 
 1. `git init`, add LICENSE canonical text, first checkpoint commit.

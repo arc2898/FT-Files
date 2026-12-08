@@ -150,7 +150,7 @@ fun FileListRow(
 }
 
 fun entrySubtitle(entry: FileEntry): String = when {
-    entry.isDirectory -> "Folder"
+    entry.isDirectory -> "Folder" + (entry.lastModifiedMillis?.let { " · modified " + formatDate(it) } ?: "")
     entry.sizeBytes != null -> com.ftfiles.core.model.SizeFormat.format(entry.sizeBytes) +
         (entry.lastModifiedMillis?.let { " · " + formatDate(it) } ?: "")
     entry.lastModifiedMillis != null -> formatDate(entry.lastModifiedMillis)

@@ -20,9 +20,15 @@ object EntryOpener {
         onOpenImage: (FileEntry) -> Unit,
         onOpenPdf: (FileEntry) -> Unit,
         onOpenVideo: ((FileEntry) -> Unit)? = null,
+        onOpenOffice: ((FileEntry) -> Unit)? = null,
     ): Boolean {
         if (entry.isDirectory) return false
         return when {
+            com.ftfiles.engines.office.OfficeParser.isOfficeExtension(entry.name) && onOpenOffice != null -> {
+                onOpenOffice(entry)
+                onRecord(entry)
+                true
+            }
             FileTypes.isVideo(entry.name, entry.mimeType) && onOpenVideo != null -> {
                 onOpenVideo(entry)
                 onRecord(entry)

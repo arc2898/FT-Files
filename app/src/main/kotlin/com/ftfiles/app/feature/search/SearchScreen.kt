@@ -204,6 +204,7 @@ fun SearchScreen(
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
     onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenOffice: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPermissions: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -346,6 +347,7 @@ fun SearchScreen(
                                         onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
                                         onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
                                         onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
+                                        onOpenOffice = { onOpenOffice(it.locator, it.providerId, it.name) },
                                     )
                                 }
                             },

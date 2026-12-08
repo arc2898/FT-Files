@@ -1,9 +1,17 @@
 package com.ftfiles.app.feature.settings
 
+import android.app.Activity
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.runtime.DisposableEffect
+import android.app.LocaleManager
 import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.LocaleList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,6 +93,18 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val settings by graph.settingsRepository.settingsState.collectAsStateWithLifecycle()
     val history by graph.historyRepository.state.collectAsStateWithLifecycle()
+    val driveAccounts by graph.googleDriveAccounts.accounts.collectAsStateWithLifecycle()
+    var shizukuLabel by remember { mutableStateOf(com.ftfiles.storage.ShizukuSupport.stateLabel(context)) }
+    DisposableEffect(Unit) {
+        val listener = com.ftfiles.storage.ShizukuSupport.addPermissionListener {
+            scope.launch(Dispatchers.Main) {
+                shizukuLabel = com.ftfiles.storage.ShizukuSupport.stateLabel(context)
+            }
+        }
+        onDispose { com.ftfiles.storage.ShizukuSupport.removePermissionListener(listener) }
+    }
+    var showDriveAdd by remember { mutableStateOf(false) }
+    var driveSyncDialogOpen by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     var sortDialogOpen by remember { mutableStateOf(false) }
     var autoLockDialogOpen by remember { mutableStateOf(false) }
@@ -176,6 +196,49 @@ fun SettingsScreen(
                             color = scheme.onSurfaceVariant,
                         )
                     }
+                    Column(modifier = Modifier.padding(FtSpacing.md)) {
+                        Text("Animations", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                        Spacer(Modifier.height(FtSpacing.xxs))
+                        Text(
+                            "Controls entrances, category motion and page transitions across the app.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(FtSpacing.sm))
+                        SegmentedRow(
+                            options = listOf("Full", "Reduced", "Off"),
+                            selectedIndex = current.animationLevel.ordinal,
+                            onSelect = { index -> update { it.copy(animationLevel = com.ftfiles.app.data.FtAnimationLevel.entries[index]) } },
+                        )
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    FtSwitchRow(
+                        icon = FtIcons.Grid,
+                        title = "Page transitions",
+                        detail = "Animate screen changes (ignored when Animations is Off)",
+                        checked = current.pageTransitions,
+                        onCheckedChange = { v -> update { it.copy(pageTransitions = v) } },
+                    )
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    Column(modifier = Modifier.padding(FtSpacing.md)) {
+                        Text("Language", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                        Spacer(Modifier.height(FtSpacing.xxs))
+                        Text(
+                            "System follows Android's language. ES is partial for now (system surfaces + app name); more translations arrive with community language packs.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(FtSpacing.sm))
+                        SegmentedRow(
+                            options = listOf("System", "English", "Español"),
+                            selectedIndex = listOf("", "en", "es").indexOf(current.appLanguage).coerceAtLeast(0),
+                            onSelect = { index ->
+                                val tag = listOf("", "en", "es")[index]
+                                update { it.copy(appLanguage = tag) }
+                                applyAppLanguage(context, tag)
+                            },
+                        )
+                    }
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                     FtSwitchRow(icon = FtIcons.Check, title = "Haptic feedback", detail = "Light taps when switching dock destinations", checked = current.haptics, onCheckedChange = { v -> update { it.copy(haptics = v) } })
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
@@ -250,6 +313,69 @@ fun SettingsScreen(
                         onClick = onOpenPermissions,
                     )
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    // Google Drive accounts (each mounts as its own drive)
+                    driveAccounts.forEach { account ->
+                        FtNavRow(
+                            icon = FtIcons.Globe,
+                            title = "Google Drive · ${account.email}",
+                            detail = "Mounted as a drive · last synced " + com.ftfiles.app.ui.common.formatDateTime(account.lastSyncMillis),
+                            value = "Remove",
+                            onClick = {
+                                scope.launch {
+                                    graph.googleDriveAccounts.removeAccount(account.id)
+                                    snackbarHostState.showSnackbar("Google Drive account removed")
+                                }
+                            },
+                        )
+                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    }
+                    FtNavRow(
+                        icon = FtIcons.Plus,
+                        title = "Add Google Drive account",
+                        detail = if (driveAccounts.isEmpty()) "Mounts as its own drive (G:) with polling sync" else "Each account mounts as a separate drive",
+                        onClick = { showDriveAdd = true },
+                    )
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    FtNavRow(
+                        icon = FtIcons.Refresh,
+                        title = "Drive sync interval",
+                        detail = "Near-real-time polling (Google push webhooks need a server)",
+                        value = driveSyncLabel(current.driveSyncMinutes),
+                        onClick = { driveSyncDialogOpen = true },
+                    )
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    FtNavRow(
+                        icon = com.ftfiles.designsystem.icons.FtIcons.Cpu,
+                        title = "Shizuku (Android/data & obb)",
+                        detail = shizukuLabel,
+                        value = when {
+                            !com.ftfiles.storage.ShizukuSupport.isInstalled(context) -> "Get"
+                            !com.ftfiles.storage.ShizukuSupport.isRunning() -> "Open"
+                            !com.ftfiles.storage.ShizukuSupport.hasPermission() -> "Allow"
+                            else -> "Ready"
+                        },
+                        onClick = {
+                            when {
+                                !com.ftfiles.storage.ShizukuSupport.isInstalled(context) -> {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app"))) }
+                                }
+                                !com.ftfiles.storage.ShizukuSupport.isRunning() -> {
+                                    val launch = context.packageManager.getLaunchIntentForPackage(com.ftfiles.storage.ShizukuSupport.SHIZUKU_PACKAGE)
+                                    if (launch != null) context.startActivity(launch)
+                                    else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app"))) }
+                                }
+                                !com.ftfiles.storage.ShizukuSupport.hasPermission() -> {
+                                    val requested = com.ftfiles.storage.ShizukuSupport.requestPermissionNow()
+                                    if (!requested) {
+                                        scope.launch { snackbarHostState.showSnackbar("Shizuku server is not reachable — start Shizuku first") }
+                                    }
+                                }
+                                else -> scope.launch { snackbarHostState.showSnackbar("Shizuku is ready — Android/data and obb are unlocked") }
+                            }
+                            shizukuLabel = com.ftfiles.storage.ShizukuSupport.stateLabel(context)
+                        },
+                    )
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                     FtNavRow(
                         icon = FtIcons.Usb,
                         title = "USB preferences",
@@ -321,9 +447,19 @@ fun SettingsScreen(
                     }.getOrDefault("?")
                 }
                 FtGroupCard {
-                    FtNavRow(icon = FtIcons.Info, title = "Version", value = versionLabel)
+                    FtSwitchRow(
+                        icon = FtIcons.Sliders,
+                        title = "Advanced tools",
+                        detail = "Show rarely-used tools (USB Center, Image Writer, Partitions, Inspector, Plugins) in Tools, Home and the sidebar",
+                        checked = current.advancedToolsVisible,
+                        onCheckedChange = { v -> update { it.copy(advancedToolsVisible = v) } },
+                    )
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtNavRow(icon = FtIcons.Cpu, title = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", detail = "${Build.MANUFACTURER} ${Build.MODEL}", onClick = onOpenInspector)
+                    FtNavRow(icon = FtIcons.Info, title = "Version", value = versionLabel)
+                    if (current.advancedToolsVisible) {
+                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                        FtNavRow(icon = FtIcons.Cpu, title = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", detail = "${Build.MANUFACTURER} ${Build.MODEL}", onClick = onOpenInspector)
+                    }
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                     FtNavRow(icon = FtIcons.Refresh, title = "Device Care", detail = "Cache cleaning, RAM and processor usage", onClick = onOpenSystemCare)
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
@@ -340,18 +476,20 @@ fun SettingsScreen(
                             }
                         },
                     )
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtNavRow(
-                        icon = FtIcons.Copy,
-                        title = "Copy diagnostics",
+                    if (current.advancedToolsVisible) {
+                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                        FtNavRow(
+                            icon = FtIcons.Copy,
+                            title = "Copy diagnostics",
                         detail = "Device, storage and permission summary for bug reports",
                         onClick = {
-                            val text = buildDiagnostics(context, current)
+                            val text = buildDiagnostics(context, current, graph.googleDriveAccounts.summaries())
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("FT-Files diagnostics", text))
                             scope.launch { snackbarHostState.showSnackbar("Diagnostics copied to clipboard") }
                         },
-                    )
+                        )
+                    }
                 }
                 Spacer(Modifier.height(FtSpacing.xl))
             }
@@ -415,6 +553,161 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { autoLockDialogOpen = false }) { Text("Close") } },
         )
     }
+
+    if (driveSyncDialogOpen) {
+        val options = listOf(0, 1, 5, 15, 30)
+        AlertDialog(
+            onDismissRequest = { driveSyncDialogOpen = false },
+            title = { Text("Google Drive sync interval") },
+            text = {
+                Column {
+                    Text(
+                        "FT-Files polls Drive changes.list on this interval and records what changed. True push webhooks need a server, so this is near-real-time.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(FtSpacing.sm))
+                    options.forEach { minutes ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(FtRadii.control))
+                                .clickable {
+                                    update { it.copy(driveSyncMinutes = minutes) }
+                                    driveSyncDialogOpen = false
+                                }
+                                .padding(FtSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                driveSyncLabel(minutes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (minutes == current.driveSyncMinutes) scheme.primary else scheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (minutes == current.driveSyncMinutes) {
+                                Icon(FtIcons.Check, contentDescription = "Selected", tint = scheme.primary, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { driveSyncDialogOpen = false }) { Text("Close") } },
+        )
+    }
+
+    if (showDriveAdd) {
+        var clientIdText by remember { mutableStateOf(current.googleOAuthClientId) }
+        var secretText by remember { mutableStateOf(current.googleOAuthClientSecret) }
+        var codeText by remember { mutableStateOf("") }
+        var driveError by remember { mutableStateOf<String?>(null) }
+        var signingIn by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showDriveAdd = false },
+            title = { Text("Add Google Drive account") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                ) {
+                    Text(
+                        "1) In Google Cloud Console create an OAuth 2.0 client of type Android, and paste its Client ID (the client secret is only needed for Web-type clients).\n" +
+                            "2) Tap Open Google sign-in and approve the drive scope.\n" +
+                            "3) Your browser will land on a redirect page that fails to load — copy the `code` value from the address bar and paste it below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(FtSpacing.sm))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = clientIdText,
+                        onValueChange = { clientIdText = it },
+                        label = { Text("OAuth Client ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(FtSpacing.xs))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = secretText,
+                        onValueChange = { secretText = it },
+                        label = { Text("Client secret (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(FtSpacing.sm))
+                    Button(
+                        onClick = {
+                            val clientId = clientIdText.trim()
+                            if (clientId.isBlank()) {
+                                driveError = "Paste your OAuth Client ID first."
+                            } else {
+                                scope.launch { graph.settingsRepository.update { it.copy(googleOAuthClientId = clientId, googleOAuthClientSecret = secretText.trim()) } }
+                                val authUrl = graph.googleDriveAccounts.buildAuthUrl(clientId)
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
+                                }.onFailure { driveError = "No browser available: ${it.message}" }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Open Google sign-in") }
+                    Spacer(Modifier.height(FtSpacing.sm))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = codeText,
+                        onValueChange = { codeText = it },
+                        label = { Text("Paste redirect code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (driveError != null) {
+                        Spacer(Modifier.height(FtSpacing.xs))
+                        Text(driveError ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val code = codeText.trim()
+                        if (code.isBlank() || signingIn) return@Button
+                        signingIn = true
+                        driveError = null
+                        scope.launch(Dispatchers.IO) {
+                            val result = graph.googleDriveAccounts.completeAuth(
+                                clientId = clientIdText.trim(),
+                                clientSecret = secretText.trim(),
+                                code = code,
+                            )
+                            withContext(Dispatchers.Main) {
+                                signingIn = false
+                                result.fold(
+                                    onSuccess = { account ->
+                                        graph.googleDriveAccounts.addAccount(account)
+                                        showDriveAdd = false
+                                        snackbarHostState.showSnackbar("Google Drive connected · ${account.email}")
+                                    },
+                                    onFailure = { driveError = it.message ?: "Sign-in failed" },
+                                )
+                            }
+                        }
+                    },
+                    enabled = !signingIn,
+                ) { Text(if (signingIn) "Connecting…" else "Complete sign-in") }
+            },
+            dismissButton = { TextButton(onClick = { showDriveAdd = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun driveSyncLabel(minutes: Int): String = when (minutes) {
+    0 -> "Manual only"
+    1 -> "Every 1 minute"
+    else -> "Every $minutes minutes"
+}
+
+private fun applyAppLanguage(context: Context, tag: String) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        runCatching {
+            val manager = context.getSystemService(LocaleManager::class.java)
+            manager?.applicationLocales = LocaleList.forLanguageTags(tag)
+        }
+    }
+    (context as? Activity)?.recreate()
 }
 
 @Composable
@@ -475,13 +768,17 @@ private fun clearCache(context: Context): Long {
     return before
 }
 
-private fun buildDiagnostics(context: Context, settings: FtSettings): String {
+private fun buildDiagnostics(
+    context: Context,
+    settings: FtSettings,
+    accounts: List<Pair<String, String>> = emptyList(),
+): String {
     val snap = AccessChecker.snapshot(context, settings.safTreeUri)
     val version = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
     }.getOrDefault("?")
     // Real volumes only — same registry the Browse screen uses.
-    val drives = com.ftfiles.storage.DriveRegistry.enumerate(context, snap)
+    val drives = com.ftfiles.storage.DriveRegistry.enumerate(context, snap, accounts)
     val sb = StringBuilder()
     sb.appendLine("FT-Files diagnostics")
     sb.appendLine("App version: $version")

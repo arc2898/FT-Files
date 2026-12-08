@@ -103,6 +103,7 @@ fun HomeScreen(
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
     onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenOffice: (locator: String, providerId: String, name: String) -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -111,7 +112,9 @@ fun HomeScreen(
     val homeVm: HomeViewModel = viewModel(factory = GraphViewModelFactory(graph))
     val history by homeVm.history.collectAsStateWithLifecycle()
     val settingsState by graph.settingsRepository.settingsState.collectAsStateWithLifecycle()
-    val animateCategoryIcons = settingsState?.fullEffects ?: true
+    val animateCategoryIcons = (settingsState?.fullEffects ?: true) &&
+        settingsState?.animationLevel == com.ftfiles.app.data.FtAnimationLevel.FULL
+    val advancedVisible = settingsState?.advancedToolsVisible ?: false
     val counts by homeVm.counts.collectAsStateWithLifecycle()
     LaunchedEffect(snapshot) { homeVm.refreshCounts(snapshot) }
 
@@ -125,6 +128,7 @@ fun HomeScreen(
             onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
             onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
             onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
+            onOpenOffice = { onOpenOffice(it.locator, it.providerId, it.name) },
         )
     }
 
@@ -384,29 +388,41 @@ fun HomeScreen(
             Spacer(Modifier.height(FtSpacing.sm))
             Column(verticalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Usb,
-                        title = "USB Center",
-                        subtitle = "OTG devices & tools",
-                        onClick = { onOpenToolRoute("usbCenter") },
-                    )
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Disc,
-                        title = "Image Writer",
-                        subtitle = "Bootable USB images",
-                        onClick = { onOpenToolRoute("imageWriter") },
-                    )
+                    if (advancedVisible) {
+                        ToolTile(
+                            modifier = Modifier.weight(1f),
+                            icon = FtIcons.Usb,
+                            title = "USB Center",
+                            subtitle = "OTG devices & tools",
+                            onClick = { onOpenToolRoute("usbCenter") },
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (advancedVisible) {
+                        ToolTile(
+                            modifier = Modifier.weight(1f),
+                            icon = FtIcons.Disc,
+                            title = "Image Writer",
+                            subtitle = "Bootable USB images",
+                            onClick = { onOpenToolRoute("imageWriter") },
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Partition,
-                        title = "Partitions",
-                        subtitle = "GPT / MBR inspector",
-                        onClick = { onOpenToolRoute("partitions") },
-                    )
+                    if (advancedVisible) {
+                        ToolTile(
+                            modifier = Modifier.weight(1f),
+                            icon = FtIcons.Partition,
+                            title = "Partitions",
+                            subtitle = "GPT / MBR inspector",
+                            onClick = { onOpenToolRoute("partitions") },
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     ToolTile(
                         modifier = Modifier.weight(1f),
                         icon = FtIcons.Archive,
@@ -416,13 +432,17 @@ fun HomeScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Cpu,
-                        title = "Storage Inspector",
-                        subtitle = "Device diagnostics",
-                        onClick = { onOpenToolRoute("inspector") },
-                    )
+                    if (advancedVisible) {
+                        ToolTile(
+                            modifier = Modifier.weight(1f),
+                            icon = FtIcons.Cpu,
+                            title = "Storage Inspector",
+                            subtitle = "Device diagnostics",
+                            onClick = { onOpenToolRoute("inspector") },
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     ToolTile(
                         modifier = Modifier.weight(1f),
                         icon = FtIcons.Shield,
@@ -439,13 +459,17 @@ fun HomeScreen(
                         subtitle = "Cache · RAM · CPU",
                         onClick = { onOpenToolRoute("systemCare") },
                     )
-                    ToolTile(
-                        modifier = Modifier.weight(1f),
-                        icon = FtIcons.Grid,
-                        title = "Plugins",
-                        subtitle = "Packs & extensions",
-                        onClick = { onOpenToolRoute("plugins") },
-                    )
+                    if (advancedVisible) {
+                        ToolTile(
+                            modifier = Modifier.weight(1f),
+                            icon = FtIcons.Grid,
+                            title = "Plugins",
+                            subtitle = "Packs & extensions",
+                            onClick = { onOpenToolRoute("plugins") },
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
             Spacer(Modifier.height(FtSpacing.md))

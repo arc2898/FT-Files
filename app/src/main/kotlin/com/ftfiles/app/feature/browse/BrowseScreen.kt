@@ -358,13 +358,28 @@ fun AndroidPackagesScreen(
         )
         when {
             packages == null -> Box(modifier = Modifier.fillMaxSize().padding(FtSpacing.md), contentAlignment = Alignment.Center) {
-                FtEmptyState(
-                    icon = FtIcons.Lock,
-                    title = "This folder is locked by Android",
-                    message = "FT-Files cannot list Android/$kind. The SAF folder picker cannot grant it (Android refuses), and all-files access is required. Some Android versions hide other apps' data even with all-files access — then only system tools can open it, and FT-Files says so plainly.",
-                    actionLabel = "Review storage access",
-                    onAction = onOpenPermissions,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FtEmptyState(
+                        icon = FtIcons.Lock,
+                        title = "This folder is locked by Android",
+                        message = "FT-Files cannot list Android/$kind. The SAF folder picker cannot grant it (Android refuses), and all-files access is required. Some Android versions hide other apps' data even with all-files access — then only system tools can open it, and FT-Files says so plainly.",
+                        actionLabel = "Review storage access",
+                        onAction = onOpenPermissions,
+                    )
+                    if (com.ftfiles.storage.ShizukuSupport.hasPermission()) {
+                        Spacer(Modifier.height(FtSpacing.sm))
+                        Button(onClick = { onOpenLocation(Providers.SHIZUKU, basePath, "Android/$kind") }) {
+                            Text("Open with Shizuku")
+                        }
+                    } else if (com.ftfiles.storage.ShizukuSupport.isInstalled(context)) {
+                        Spacer(Modifier.height(FtSpacing.sm))
+                        Text(
+                            "Tip: grant FT-Files in Shizuku (Settings → Storage & USB) to unlock this folder.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             packages.isEmpty() -> Box(modifier = Modifier.fillMaxSize().padding(FtSpacing.md), contentAlignment = Alignment.Center) {
                 FtEmptyState(

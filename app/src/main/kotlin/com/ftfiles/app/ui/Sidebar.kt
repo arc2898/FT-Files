@@ -61,6 +61,7 @@ fun FtSidebar(
     currentRoute: String?,
     onNavigate: (SidebarDestination) -> Unit,
     modifier: Modifier = Modifier,
+    advancedVisible: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(
@@ -110,17 +111,23 @@ fun FtSidebar(
 
         Spacer(Modifier.height(FtSpacing.lg))
         SidebarGroup("TOOLS")
-        SidebarItem(FtIcons.Usb, "USB Center", selected = currentRoute == "usbCenter") { onNavigate(SidebarDestination.UsbCenter) }
-        SidebarItem(FtIcons.Disc, "Image Writer", selected = currentRoute == "imageWriter") { onNavigate(SidebarDestination.ImageWriter) }
-        SidebarItem(FtIcons.Partition, "Partitions", selected = currentRoute == "partitions") { onNavigate(SidebarDestination.Partitions) }
+        if (advancedVisible) {
+            SidebarItem(FtIcons.Usb, "USB Center", selected = currentRoute == "usbCenter") { onNavigate(SidebarDestination.UsbCenter) }
+            SidebarItem(FtIcons.Disc, "Image Writer", selected = currentRoute == "imageWriter") { onNavigate(SidebarDestination.ImageWriter) }
+            SidebarItem(FtIcons.Partition, "Partitions", selected = currentRoute == "partitions") { onNavigate(SidebarDestination.Partitions) }
+        }
         SidebarItem(FtIcons.Archive, "Archives", selected = currentRoute == "archives") { onNavigate(SidebarDestination.Archives) }
-        SidebarItem(FtIcons.Cpu, "Storage Inspector", selected = currentRoute == "inspector") { onNavigate(SidebarDestination.Inspector) }
+        if (advancedVisible) {
+            SidebarItem(FtIcons.Cpu, "Storage Inspector", selected = currentRoute == "inspector") { onNavigate(SidebarDestination.Inspector) }
+        }
         SidebarItem(FtIcons.Refresh, "Device Care", selected = currentRoute == "systemCare") { onNavigate(SidebarDestination.SystemCare) }
         SidebarItem(FtIcons.Shield, "Shadow Vault", selected = currentRoute == "vault") { onNavigate(SidebarDestination.Vault) }
 
         Spacer(Modifier.height(FtSpacing.lg))
         SidebarGroup("MANAGE")
-        SidebarItem(FtIcons.Grid, "Plugins & icons", selected = currentRoute == "plugins") { onNavigate(SidebarDestination.Plugins) }
+        if (advancedVisible) {
+            SidebarItem(FtIcons.Grid, "Plugins & icons", selected = currentRoute == "plugins") { onNavigate(SidebarDestination.Plugins) }
+        }
         SidebarItem(FtIcons.Sliders, "Settings", selected = currentRoute == "settings") { onNavigate(SidebarDestination.Settings) }
         Spacer(Modifier.height(FtSpacing.xl))
     }

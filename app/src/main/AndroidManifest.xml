@@ -53,6 +53,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.FTFiles"
         tools:targetApi="37">
+        <meta-data
+            android:name="android.app.locales"
+            android:resource="@xml/locales_config" />
 
         <activity
             android:name=".MainActivity"
@@ -65,6 +68,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Shizuku binder discovery (optional privileged backend for Android/data+obb). -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- Shares app-private copies (e.g. decrypted vault exports) via content URIs. -->
         <provider

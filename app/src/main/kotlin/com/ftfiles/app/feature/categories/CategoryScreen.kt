@@ -1,7 +1,21 @@
 package com.ftfiles.app.feature.categories
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.lazy.grid.items
+import com.ftfiles.designsystem.icons.FtIcons
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -46,11 +60,13 @@ fun CategoryScreen(
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
     onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenOffice: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPermissions: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember(category) { mutableStateOf<List<FileEntry>?>(null) }
+    var gridView by remember(category) { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val hasAccess = remember(category) {
         val snap = AccessChecker.snapshot(context, null)
@@ -68,6 +84,13 @@ fun CategoryScreen(
             title = category.title,
             subtitle = entries?.let { "${it.size} item(s) from the media library" } ?: "Loading from media library…",
             onBack = onBack,
+            actions = {
+                com.ftfiles.designsystem.components.FtCircleIconButton(
+                    icon = if (gridView) FtIcons.List else FtIcons.Grid,
+                    contentDescription = if (gridView) "List view" else "Grid view",
+                    onClick = { gridView = !gridView },
+                )
+            },
         )
         val list = entries
         when {
@@ -91,28 +114,60 @@ fun CategoryScreen(
                     }
                 }
             }
-            else -> LazyColumn(
-                contentPadding = PaddingValues(FtSpacing.md),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(list, key = { it.locator }) { entry ->
-                    val thumbnail by rememberFileThumbnail(context, entry)
-                    FileListRow(
-                        entry = entry,
-                        thumbnail = thumbnail,
-                        onClick = {
-                            EntryOpener.open(
-                                context = context,
-                                entry = entry,
-                                rootLocator = null,
-                                onError = { errorMessage = it },
-                                onRecord = { scope.launch { graph.historyRepository.recordOpen(it) } },
-                                onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
-                                onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
-                                onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
-                            )
-                        },
-                    )
+            else -> if (gridView) {
+                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                    columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 116.dp),
+                    contentPadding = PaddingValues(FtSpacing.md),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(FtSpacing.sm),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(FtSpacing.sm),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(list, key = { it.locator }) { entry ->
+                        val thumbnail by rememberFileThumbnail(context, entry, maxPx = 256)
+                        GridEntryCard(
+                            entry = entry,
+                            thumbnail = thumbnail,
+                            onClick = {
+                                EntryOpener.open(
+                                    context = context,
+                                    entry = entry,
+                                    rootLocator = null,
+                                    onError = { errorMessage = it },
+                                    onRecord = { scope.launch { graph.historyRepository.recordOpen(it) } },
+                                    onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
+                                    onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
+                                    onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
+                                    onOpenOffice = { onOpenOffice(it.locator, it.providerId, it.name) },
+                                )
+                            },
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(FtSpacing.md),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(list, key = { it.locator }) { entry ->
+                        val thumbnail by rememberFileThumbnail(context, entry)
+                        FileListRow(
+                            entry = entry,
+                            thumbnail = thumbnail,
+                            onClick = {
+                                EntryOpener.open(
+                                    context = context,
+                                    entry = entry,
+                                    rootLocator = null,
+                                    onError = { errorMessage = it },
+                                    onRecord = { scope.launch { graph.historyRepository.recordOpen(it) } },
+                                    onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
+                                    onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
+                                    onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
+                                    onOpenOffice = { onOpenOffice(it.locator, it.providerId, it.name) },
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -125,5 +180,43 @@ fun CategoryScreen(
             text = { Text(errorMessage ?: "") },
             confirmButton = { TextButton(onClick = { errorMessage = null }) { Text("OK") } },
         )
+    }
+}
+
+@Composable
+private fun GridEntryCard(
+    entry: FileEntry,
+    thumbnail: android.graphics.Bitmap?,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    com.ftfiles.designsystem.components.FtCard(onClick = onClick, contentPadding = FtSpacing.sm) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier.fillMaxWidth().aspectRatio(1.15f).clip(
+                    RoundedCornerShape(com.ftfiles.designsystem.theme.FtRadii.small),
+                ).background(scheme.surfaceVariant.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (thumbnail != null) {
+                    Image(
+                        bitmap = thumbnail.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    com.ftfiles.app.ui.common.FileBadge(entry = entry, size = 52.dp)
+                }
+            }
+            Spacer(Modifier.height(FtSpacing.xs))
+            Text(entry.name, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, maxLines = 2)
+            Text(
+                com.ftfiles.app.ui.common.entrySubtitle(entry),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 }

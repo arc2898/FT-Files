@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,6 +91,9 @@ fun ArchiveScreen(
     var selectedEntry by remember { mutableStateOf<com.ftfiles.engines.archive.ArchiveEntryInfo?>(null) }
     var resultMessage by remember { mutableStateOf<String?>(null) }
     var pendingSafDest by remember { mutableStateOf<Uri?>(null) }
+    var pickedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var createZipName by remember { mutableStateOf("Archive.zip") }
+    var showCreateDialog by remember { mutableStateOf(false) }
 
     val provider = remember(source?.providerId) { source?.let { graph.providerFor(it.providerId) } }
 
@@ -134,6 +138,91 @@ fun ArchiveScreen(
                 input.use { stream -> tempFile.outputStream().use { out -> stream.copyTo(out, bufferSize = 64 * 1024) } }
                 source = ArchiveSource(tempFile.absolutePath, Providers.FILE, name)
             }
+        }
+    }
+
+    fun uniqueFileIn(dir: File, name: String): File {
+        var candidate = File(dir, name)
+        var suffix = 2
+        val base = name.substringBeforeLast('.')
+        val ext = name.substringAfterLast('.', "")
+        while (candidate.exists()) {
+            candidate = if (ext.isBlank()) File(dir, "$base ($suffix)") else File(dir, "$base ($suffix).$ext")
+            suffix++
+        }
+        return candidate
+    }
+
+    fun createArchiveInTree(treeUri: Uri, zipName: String) {
+        val uris = pickedUris
+        if (uris.isEmpty()) return
+        val manager = graph.operationManager
+        val safeZipName = zipName.trim().ifBlank { "Archive.zip" }.let { if (it.endsWith(".zip", ignoreCase = true)) it else "$it.zip" }
+        val id = manager.create(
+            type = com.ftfiles.core.model.OperationType.COMPRESS,
+            title = "Create $safeZipName",
+            sourceLabel = "${uris.size} file(s)",
+            destinationLabel = "Selected folder",
+        )
+        scope.launch(Dispatchers.IO) {
+            manager.update(id, status = com.ftfiles.core.model.OperationStatus.RUNNING)
+            try {
+                PermissionActions.grantSafTree(context, treeUri)
+                val staging = File(context.cacheDir, "create_stage_${System.currentTimeMillis()}").apply { mkdirs() }
+                val sources = uris.mapIndexed { index, uri ->
+                    var displayName = uri.lastPathSegment ?: "file$index"
+                    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) displayName = cursor.getString(0) ?: displayName
+                    }
+                    val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file$index" }
+                    val target = uniqueFileIn(staging, safeName)
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Could not read a picked file")
+                    input.use { stream -> target.outputStream().use { out -> stream.copyTo(out, bufferSize = 64 * 1024) } }
+                    target
+                }
+                val zipFile = File(staging, "out.zip")
+                ZipArchiveEngine.compressToZip(sources, zipFile) { done, total, _ ->
+                    manager.update(id, progress = if (total == 0) null else done.toFloat() / total)
+                }
+                val saf = SafStorageProvider(context)
+                val created = saf.createFile(treeUri.toString(), safeZipName, "application/zip")
+                val createdEntry = (created as? StorageResult.Success)?.value
+                    ?: throw IllegalStateException((created as StorageResult.Failure).error.message)
+                val output = saf.openWrite(createdEntry.locator, truncate = true).valueOrNull()
+                    ?: throw IllegalStateException("Destination folder is not writable")
+                zipFile.inputStream().use { input -> output.use { out -> input.copyTo(out, bufferSize = 64 * 1024) } }
+                staging.deleteRecursively()
+                manager.update(id, status = com.ftfiles.core.model.OperationStatus.COMPLETED, progress = 1f, finished = true)
+                withContext(Dispatchers.Main) {
+                    resultMessage = "Created $safeZipName from ${uris.size} file(s) in the selected folder."
+                    graph.historyRepository.recordToolEvent("Created archive $safeZipName (${uris.size} files)")
+                }
+            } catch (e: Exception) {
+                manager.update(id, status = com.ftfiles.core.model.OperationStatus.FAILED, errorMessage = e.message, finished = true)
+                withContext(Dispatchers.Main) {
+                    resultMessage = "Compression failed: ${e.message ?: "unknown error"}"
+                }
+            }
+        }
+    }
+
+    val createDestLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) createArchiveInTree(uri, createZipName)
+    }
+
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (!uris.isNullOrEmpty()) {
+            pickedUris = uris
+            val first = uris.firstOrNull()
+            var firstName = first?.lastPathSegment ?: "Archive"
+            if (first != null) {
+                context.contentResolver.query(first, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) firstName = cursor.getString(0) ?: firstName
+                }
+            }
+            createZipName = if (uris.size == 1) firstName.substringBeforeLast('.') + ".zip" else "Archive.zip"
+            showCreateDialog = true
         }
     }
 
@@ -182,6 +271,16 @@ fun ArchiveScreen(
                     message = "Choose a ZIP archive to browse its contents and extract files safely. Other formats (7z, tar, RAR…) arrive as engine extensions in Milestone 6 — nothing is faked.",
                     actionLabel = "Choose a ZIP archive",
                     onAction = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
+                )
+                Spacer(Modifier.height(FtSpacing.md))
+                Button(onClick = { multiPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Create a ZIP archive from files")
+                }
+                Spacer(Modifier.height(FtSpacing.xs))
+                Text(
+                    "Pick files, name the archive, choose a destination folder — compression runs as a tracked operation with real progress.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             return@Column
@@ -297,10 +396,41 @@ fun ArchiveScreen(
         )
     }
 
+    if (showCreateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            title = { Text("Create ZIP archive") },
+            text = {
+                Column {
+                    Text(
+                        "${pickedUris.size} file(s) selected. Choose a name, then pick the destination folder.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(FtSpacing.sm))
+                    OutlinedTextField(
+                        value = createZipName,
+                        onValueChange = { createZipName = it },
+                        label = { Text("Archive name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showCreateDialog = false
+                    createDestLauncher.launch(null)
+                }) { Text("Choose destination folder") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") } },
+        )
+    }
+
     resultMessage?.let { message ->
         AlertDialog(
             onDismissRequest = { resultMessage = null },
-            title = { Text("Archive extraction") },
+            title = { Text("Archive operation") },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { resultMessage = null }) { Text("OK") } },
         )

@@ -60,6 +60,7 @@ dependencies {
     implementation(project(":core:storage"))
     implementation(project(":engines:archive"))
     implementation(project(":engines:partitions"))
+    implementation(project(":engines:office"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
@@ -81,6 +82,8 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

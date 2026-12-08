@@ -62,5 +62,5 @@ internal inline fun <T> runStorage(block: () -> T): StorageResult<T> = try {
     StorageResult.Failure(StorageError.IoFailure(e.message ?: e.javaClass.simpleName))
 }
 
-/** Internal carrier so provider code can throw typed errors. */
-internal class StorageException(val error: StorageError) : RuntimeException(error.message)
+/** Carrier so provider code (any module) can throw typed errors. */
+class StorageException(val error: StorageError) : RuntimeException(error.message)
