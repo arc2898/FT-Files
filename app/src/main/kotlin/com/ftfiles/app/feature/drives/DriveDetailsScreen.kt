@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,6 +68,8 @@ fun DriveDetailsScreen(
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var letterPickerOpen by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
     val drive = drives.firstOrNull { it.id == driveId }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -134,6 +137,8 @@ fun DriveDetailsScreen(
                 FtCard(contentPadding = FtSpacing.xs) {
                     Column {
                         DetailRow("Drive letter", drive.letterLabel, actionLabel = "Change", onAction = { letterPickerOpen = true })
+                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                        DetailRow("Drive name", drive.label, actionLabel = "Rename", onAction = { renameOpen = true; renameText = drive.label })
                         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                         DetailRow("Type", driveKindLabel(drive.kind))
                         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
@@ -216,6 +221,43 @@ fun DriveDetailsScreen(
             }
             Spacer(Modifier.height(FtSpacing.xl))
         }
+    }
+
+    if (renameOpen && drive != null) {
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            title = { Text("Rename drive") },
+            text = {
+                Column {
+                    Text(
+                        "This changes only the FT-Files display name for ${drive.letterLabel}. The real volume name from Android is kept underneath; clear the field to restore it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(FtSpacing.sm))
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        label = { Text("Drive name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            graph.settingsRepository.update { it.withDriveLabel(drive.id, renameText) }
+                        }
+                        renameOpen = false
+                    },
+                ) { Text("Save name") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameOpen = false }) { Text("Cancel") }
+            },
+        )
     }
 
     if (letterPickerOpen && drive != null) {

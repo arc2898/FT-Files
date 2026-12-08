@@ -19,9 +19,15 @@ object EntryOpener {
         onRecord: (FileEntry) -> Unit,
         onOpenImage: (FileEntry) -> Unit,
         onOpenPdf: (FileEntry) -> Unit,
+        onOpenVideo: ((FileEntry) -> Unit)? = null,
     ): Boolean {
         if (entry.isDirectory) return false
         return when {
+            FileTypes.isVideo(entry.name, entry.mimeType) && onOpenVideo != null -> {
+                onOpenVideo(entry)
+                onRecord(entry)
+                true
+            }
             FileTypes.isImage(entry.name, entry.mimeType) -> {
                 onOpenImage(entry)
                 onRecord(entry)

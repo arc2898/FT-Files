@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.ftfiles.app.ui.common.FtSubHeader
 import com.ftfiles.designsystem.components.FtGroupCard
 import com.ftfiles.designsystem.components.FtNavRow
+import com.ftfiles.designsystem.components.FtSectionHeader
 import com.ftfiles.designsystem.icons.FtIcons
 import com.ftfiles.designsystem.theme.FtRadii
 import com.ftfiles.designsystem.theme.FtSpacing
@@ -137,6 +138,32 @@ fun AboutScreen(
                             }
                         },
                     )
+                }
+            }
+
+            Column {
+                FtSectionHeader("Media")
+                Spacer(Modifier.height(FtSpacing.sm))
+                FtGroupCard {
+                    Column {
+                        FtNavRow(icon = FtIcons.Video, title = "Video player", detail = "Built-in player with FT-Files controls; LibVLC engine arrives in Milestone 5")
+                        AboutDivider()
+                        FtNavRow(icon = FtIcons.Music, title = "Audio playback", detail = "Background playback arrives with the media engine (Milestone 5)")
+                        AboutDivider()
+                        FtNavRow(icon = FtIcons.Document, title = "Documents", detail = "PDFs render internally (PdfRenderer); Office rendering is evaluated for Milestone 5")
+                    }
+                }
+            }
+
+            Column {
+                FtSectionHeader("Archives")
+                Spacer(Modifier.height(FtSpacing.sm))
+                FtGroupCard {
+                    Column {
+                        FtNavRow(icon = FtIcons.Archive, title = "Extraction", detail = "Sibling folder next to the archive, zip-slip protected, streamed")
+                        AboutDivider()
+                        FtNavRow(icon = FtIcons.Archive, title = "Compression", detail = "ZIP at the engine's standard level")
+                    }
                 }
             }
 

@@ -47,6 +47,7 @@ fun RecentScreen(
     onOpenDirectory: (providerId: String, locator: String, title: String) -> Unit,
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
 ) {
     val history by graph.historyRepository.state.collectAsStateWithLifecycle()
     val entries = history.recent.map { recent ->
@@ -73,6 +74,7 @@ fun RecentScreen(
         onOpenDirectory = onOpenDirectory,
         onOpenImage = onOpenImage,
         onOpenPdf = onOpenPdf,
+        onOpenVideo = onOpenVideo,
     )
 }
 
@@ -83,6 +85,7 @@ fun FavoritesScreen(
     onOpenDirectory: (providerId: String, locator: String, title: String) -> Unit,
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
 ) {
     val history by graph.historyRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -110,6 +113,7 @@ fun FavoritesScreen(
         onOpenDirectory = onOpenDirectory,
         onOpenImage = onOpenImage,
         onOpenPdf = onOpenPdf,
+        onOpenVideo = onOpenVideo,
         trailingFor = { entry ->
             FtCircleIconButton(
                 icon = FtIcons.Star,
@@ -135,6 +139,7 @@ private fun HistoryListScaffold(
     onOpenDirectory: (providerId: String, locator: String, title: String) -> Unit,
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
     trailingFor: (@Composable (FileEntry) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -170,6 +175,7 @@ private fun HistoryListScaffold(
                                     onRecord = { scope.launch { graph.historyRepository.recordOpen(it) } },
                                     onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
                                     onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
+                                    onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
                                 )
                             }
                         },

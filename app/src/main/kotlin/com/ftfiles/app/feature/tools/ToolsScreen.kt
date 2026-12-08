@@ -173,7 +173,7 @@ fun ToolsScreen(
                     Icon(FtIcons.Info, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(FtSpacing.md))
                     Text(
-                        "Advanced operations (partition editing, raw image writing, userspace ext/Btrfs reading) need raw block access that stock Android does not grant to ordinary apps. FT-Files checks capabilities first and says plainly when something needs root, compatible hardware, or a later milestone — it never pretends an operation succeeded.",
+                        "Partition editing, raw image writing and userspace ext/Btrfs reading need raw block access stock Android withholds. FT-Files checks capability first and says plainly when root, hardware or a later milestone is required.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
                     )

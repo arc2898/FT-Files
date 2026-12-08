@@ -70,6 +70,8 @@ data class FtSettings(
     val safTreeUri: String? = null,
     /** Persisted virtual-letter overrides: driveId=letter pairs separated by ';'. */
     val letterOverrides: String = "",
+    /** Persisted custom drive labels: driveId=uriEncodedLabel pairs separated by ';'. */
+    val driveLabels: String = "",
 ) {
     fun letterOverrideFor(driveId: String): Char? =
         letterOverrides.split(';').firstOrNull { it.startsWith("$driveId=") }?.substringAfter('=', "")?.firstOrNull()
@@ -77,6 +79,19 @@ data class FtSettings(
     fun withLetterOverride(driveId: String, letter: Char): FtSettings {
         val kept = letterOverrides.split(';').filter { it.isNotBlank() && !it.startsWith("$driveId=") }
         return copy(letterOverrides = (kept + "$driveId=$letter").joinToString(";"))
+    }
+
+    fun driveLabelFor(driveId: String): String? =
+        driveLabels.split(';').firstOrNull { it.startsWith("$driveId=") }
+            ?.substringAfter('=', "")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { android.net.Uri.decode(it) }.getOrDefault(it) }
+
+    fun withDriveLabel(driveId: String, label: String): FtSettings {
+        val encoded = android.net.Uri.encode(label.trim())
+        val kept = driveLabels.split(';').filter { it.isNotBlank() && !it.startsWith("$driveId=") }
+        val next = if (encoded.isBlank()) kept else kept + "$driveId=$encoded"
+        return copy(driveLabels = next.joinToString(";"))
     }
 }
 
@@ -103,6 +118,7 @@ class SettingsRepository(
         val VAULT_AUTO_LOCK = intPreferencesKey("vault_auto_lock_minutes")
         val SAF_TREE_URI = stringPreferencesKey("saf_tree_uri")
         val LETTER_OVERRIDES = stringPreferencesKey("letter_overrides")
+        val DRIVE_LABELS = stringPreferencesKey("drive_labels")
     }
 
     private val _settings = MutableStateFlow<FtSettings?>(null)
@@ -132,6 +148,7 @@ class SettingsRepository(
                 vaultAutoLockMinutes = prefs[Keys.VAULT_AUTO_LOCK] ?: 5,
                 safTreeUri = prefs[Keys.SAF_TREE_URI],
                 letterOverrides = prefs[Keys.LETTER_OVERRIDES] ?: "",
+                driveLabels = prefs[Keys.DRIVE_LABELS] ?: "",
             )
         }
 
@@ -161,6 +178,7 @@ class SettingsRepository(
             prefs[Keys.VAULT_AUTO_LOCK] = after.vaultAutoLockMinutes
             if (after.safTreeUri == null) prefs.remove(Keys.SAF_TREE_URI) else prefs[Keys.SAF_TREE_URI] = after.safTreeUri
             prefs[Keys.LETTER_OVERRIDES] = after.letterOverrides
+            prefs[Keys.DRIVE_LABELS] = after.driveLabels
         }
     }
 

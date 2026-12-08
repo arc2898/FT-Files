@@ -266,6 +266,10 @@ object FtIcons {
         moveTo(14.5f, 10.5f); curveTo(16.4f, 10.5f, 18f, 12.1f, 18f, 14f); curveTo(18f, 15.9f, 16.4f, 17.5f, 14.5f, 17.5f); curveTo(12.6f, 17.5f, 11f, 15.9f, 11f, 14f); curveTo(11f, 12.1f, 12.6f, 10.5f, 14.5f, 10.5f); close()
         moveTo(12.4f, 12.4f); lineTo(6f, 18.8f); curveTo(5.4f, 19.4f, 4.5f, 19f, 4.5f, 18.2f); verticalLineTo(16f); lineTo(7f, 16f); verticalLineTo(13.5f); lineTo(10.5f, 13.5f)
     }
+    val Pause: ImageVector = strokeIcon("pause") {
+        moveTo(9f, 5f); verticalLineTo(19f)
+        moveTo(15f, 5f); verticalLineTo(19f)
+    }
     val Play: ImageVector = strokeIcon("play") {
         moveTo(12f, 4.5f); curveTo(16.1f, 4.5f, 19.5f, 7.9f, 19.5f, 12f); curveTo(19.5f, 16.1f, 16.1f, 19.5f, 12f, 19.5f); curveTo(7.9f, 19.5f, 4.5f, 16.1f, 4.5f, 12f); curveTo(4.5f, 7.9f, 7.9f, 4.5f, 12f, 4.5f); close()
         moveTo(10f, 8.5f); lineTo(16f, 12f); lineTo(10f, 15.5f); close()
@@ -331,6 +335,7 @@ object FtIconIds {
     const val APP = "app"
     const val KEY = "key"
     const val PLAY = "play"
+    const val PAUSE = "pause"
 }
 
 /**
@@ -382,6 +387,7 @@ object FtIconRegistry {
         FtIconIds.APP to FtIcons.App,
         FtIconIds.KEY to FtIcons.Key,
         FtIconIds.PLAY to FtIcons.Play,
+        FtIconIds.PAUSE to FtIcons.Pause,
     )
 
     private var pack: Map<String, ImageVector> = BuiltinPack

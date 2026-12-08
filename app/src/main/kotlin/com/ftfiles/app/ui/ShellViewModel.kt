@@ -52,7 +52,7 @@ class ShellViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    /** Applies persisted letter overrides, resolving collisions deterministically. */
+    /** Applies persisted letter + label overrides, resolving letter collisions deterministically. */
     private fun applyLetters(drives: List<DriveInfo>, settings: FtSettings): List<DriveInfo> {
         val used = mutableSetOf<Char>()
         val result = drives.map { drive ->
@@ -62,7 +62,10 @@ class ShellViewModel(private val graph: AppGraph) : ViewModel() {
                 letter = ('A'..'Z').firstOrNull { it !in used } ?: letter
             }
             used += letter
-            drive.copy(letter = letter)
+            drive.copy(
+                letter = letter,
+                label = settings.driveLabelFor(drive.id) ?: drive.label,
+            )
         }
         return result
     }

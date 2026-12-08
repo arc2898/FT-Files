@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ftfiles.app.data.AppGraph
 import com.ftfiles.app.data.GraphViewModelFactory
 import com.ftfiles.app.ui.common.DriveUsageBar
+import com.ftfiles.app.ui.common.categoryFloat
 import com.ftfiles.app.ui.common.EntryOpener
 import com.ftfiles.app.ui.common.FileListRow
 import com.ftfiles.app.ui.common.categoryColor
@@ -100,6 +102,7 @@ fun HomeScreen(
     onOpenVaultTab: () -> Unit,
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
+    onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -107,6 +110,8 @@ fun HomeScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val homeVm: HomeViewModel = viewModel(factory = GraphViewModelFactory(graph))
     val history by homeVm.history.collectAsStateWithLifecycle()
+    val settingsState by graph.settingsRepository.settingsState.collectAsStateWithLifecycle()
+    val animateCategoryIcons = settingsState?.fullEffects ?: true
     val counts by homeVm.counts.collectAsStateWithLifecycle()
     LaunchedEffect(snapshot) { homeVm.refreshCounts(snapshot) }
 
@@ -119,6 +124,7 @@ fun HomeScreen(
             onRecord = { scope.launch { graph.historyRepository.recordOpen(it) } },
             onOpenImage = { onOpenImage(it.locator, it.providerId, it.name) },
             onOpenPdf = { onOpenPdf(it.locator, it.providerId, it.name) },
+            onOpenVideo = { onOpenVideo(it.locator, it.providerId, it.name) },
         )
     }
 
@@ -284,6 +290,7 @@ fun HomeScreen(
                                     modifier = Modifier.weight(1f),
                                     category = category,
                                     subtitle = "Browse everything",
+                                    animateIcons = animateCategoryIcons,
                                     onClick = {
                                         val drive = primaryDrive
                                         if (drive != null && drive.accessState != StorageAccessState.PERMISSION_REQUIRED) {
@@ -298,6 +305,7 @@ fun HomeScreen(
                                 CategoryTile(
                                     modifier = Modifier.weight(1f),
                                     category = category,
+                                    animateIcons = animateCategoryIcons,
                                     subtitle = when (count) {
                                         null -> "—"
                                         1L -> "1 file"
@@ -617,20 +625,44 @@ private fun CategoryTile(
     category: FileCategory,
     subtitle: String,
     onClick: () -> Unit,
+    animateIcons: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tint = categoryColor(category)
-    FtCard(modifier = modifier, onClick = onClick, contentPadding = FtSpacing.md) {
-        Column {
-            Box(
-                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(FtRadii.small)).background(tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(categoryIcon(category), contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+    var visible by remember(category) { mutableStateOf(false) }
+    LaunchedEffect(category) { visible = true }
+    val entrance by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = 420,
+            delayMillis = category.ordinal * 70,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ),
+        label = "categoryEntrance",
+    )
+    val risePx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = entrance
+            translationY = (1f - entrance) * risePx
+        },
+    ) {
+        FtCard(modifier = Modifier.fillMaxSize(), onClick = onClick, contentPadding = FtSpacing.md) {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .categoryFloat(enabled = animateIcons, phase = category.ordinal)
+                        .clip(RoundedCornerShape(FtRadii.small))
+                        .background(tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(categoryIcon(category), contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+                }
+                Spacer(Modifier.height(FtSpacing.sm))
+                Text(category.title, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
             }
-            Spacer(Modifier.height(FtSpacing.sm))
-            Text(category.title, style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, maxLines = 1)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

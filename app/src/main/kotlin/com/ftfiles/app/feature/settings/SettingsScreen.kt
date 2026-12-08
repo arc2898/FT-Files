@@ -259,30 +259,10 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(FtSpacing.xs))
                 Text(
-                    "Drive letters are display labels persisted per volume — change them from any drive's details page.",
+                    "Drive letters and names are display labels persisted per volume — change them from any drive's details page.",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                 )
-            }
-
-            item {
-                FtSectionHeader(title = "Media")
-                Spacer(Modifier.height(FtSpacing.sm))
-                FtGroupCard {
-                    FtNavRow(icon = FtIcons.Video, title = "Video player", detail = "System apps open videos today. Integrated LibVLC playback is Milestone 5.")
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtNavRow(icon = FtIcons.Music, title = "Audio playback", detail = "Background playback arrives with the media engine (Milestone 5).")
-                }
-            }
-
-            item {
-                FtSectionHeader(title = "Archives")
-                Spacer(Modifier.height(FtSpacing.sm))
-                FtGroupCard {
-                    FtNavRow(icon = FtIcons.Archive, title = "Extraction", detail = "Creates a sibling folder next to the archive, with zip-slip protection")
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtNavRow(icon = FtIcons.Archive, title = "Compression", detail = "ZIP at the engine's standard level")
-                }
             }
 
             item {

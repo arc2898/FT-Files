@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,8 +74,10 @@ import com.ftfiles.app.feature.systemcare.SystemCareScreen
 import com.ftfiles.app.feature.home.HomeScreen
 import com.ftfiles.app.feature.library.FavoritesScreen
 import com.ftfiles.app.feature.library.RecentScreen
+import com.ftfiles.app.feature.media.ImageGalleryScreen
 import com.ftfiles.app.feature.media.ImageViewerScreen
 import com.ftfiles.app.feature.media.PdfViewerScreen
+import com.ftfiles.app.feature.media.VideoPlayerScreen
 import com.ftfiles.app.feature.onboarding.OnboardingScreen
 import com.ftfiles.app.feature.onboarding.PermissionsScreen
 import com.ftfiles.app.feature.plugins.PluginsScreen
@@ -157,10 +160,14 @@ fun FtFilesRoot(graph: AppGraph) {
 
     FtTheme(mode = currentSettings.themeMode, accent = currentSettings.accent) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (!currentSettings.onboardingCompleted) {
-                OnboardingScreen(graph = graph)
-            } else {
-                MainShell(graph = graph)
+            // Clear the status bar on every screen (edge-to-edge fix):
+            // titles/headers previously touched the top system edge.
+            Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                if (!currentSettings.onboardingCompleted) {
+                    OnboardingScreen(graph = graph)
+                } else {
+                    MainShell(graph = graph)
+                }
             }
         }
     }
@@ -246,6 +253,8 @@ private fun MainShell(graph: AppGraph) {
         navigateRoute("image/${enc(providerId)}/${enc(locator)}?name=${enc(name)}")
     fun goPdf(locator: String, providerId: String, name: String) =
         navigateRoute("pdf/${enc(providerId)}/${enc(locator)}?name=${enc(name)}")
+    fun goVideo(locator: String, providerId: String, name: String) =
+        navigateRoute("video/${enc(providerId)}/${enc(locator)}?name=${enc(name)}")
     fun goSearch(providerId: String, locator: String, title: String) =
         navigateRoute("search?provider=${enc(providerId)}&locator=${enc(locator)}&title=${enc(title)}")
 
@@ -297,6 +306,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenVaultTab = { navigateTab("vault") },
                     onOpenImage = { locator, providerId, name -> goImage(locator, providerId, name) },
                     onOpenPdf = { locator, providerId, name -> goPdf(locator, providerId, name) },
+                    onOpenVideo = { locator, providerId, name -> goVideo(locator, providerId, name) },
                     onOpenDrawer = if (drawerState.isClosed) {
                         { scope.launch { drawerState.open() } }
                     } else null,
@@ -367,6 +377,7 @@ private fun MainShell(graph: AppGraph) {
                     },
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
+                    onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
                 )
             }
             composable("drive/{driveId}") { entry ->
@@ -391,6 +402,7 @@ private fun MainShell(graph: AppGraph) {
                     onBack = { navController.popBackStack() },
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
+                    onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
                     onOpenPermissions = { navigateRoute("permissions") },
                 )
             }
@@ -401,6 +413,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenDirectory = { providerId, locator, title -> goExplorer(providerId, locator, title) },
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
+                    onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
                 )
             }
             composable("favorites") {
@@ -410,6 +423,7 @@ private fun MainShell(graph: AppGraph) {
                     onOpenDirectory = { providerId, locator, title -> goExplorer(providerId, locator, title) },
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
+                    onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
                 )
             }
             composable("search?provider={provider}&locator={locator}&title={title}") { entry ->
@@ -424,11 +438,12 @@ private fun MainShell(graph: AppGraph) {
                     onOpenDirectory = { providerId, locator, title -> goExplorer(providerId, locator, title) },
                     onOpenImage = { loc, prov, name -> goImage(loc, prov, name) },
                     onOpenPdf = { loc, prov, name -> goPdf(loc, prov, name) },
+                    onOpenVideo = { loc, prov, name -> goVideo(loc, prov, name) },
                     onOpenPermissions = { navigateRoute("permissions") },
                 )
             }
             composable("image/{provider}/{locator}?name={name}") { entry ->
-                ImageViewerScreen(
+                ImageGalleryScreen(
                     graph = graph,
                     locator = entry.arguments?.getString("locator") ?: "",
                     providerId = entry.arguments?.getString("provider") ?: Providers.FILE,
@@ -442,6 +457,15 @@ private fun MainShell(graph: AppGraph) {
                     locator = entry.arguments?.getString("locator") ?: "",
                     providerId = entry.arguments?.getString("provider") ?: Providers.FILE,
                     name = entry.arguments?.getString("name") ?: "Document",
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable("video/{provider}/{locator}?name={name}") { entry ->
+                VideoPlayerScreen(
+                    graph = graph,
+                    locator = entry.arguments?.getString("locator") ?: "",
+                    providerId = entry.arguments?.getString("provider") ?: Providers.FILE,
+                    name = entry.arguments?.getString("name") ?: "Video",
                     onBack = { navController.popBackStack() },
                 )
             }

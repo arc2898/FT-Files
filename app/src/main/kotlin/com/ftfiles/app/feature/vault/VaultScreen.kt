@@ -260,7 +260,7 @@ fun VaultScreen(graph: AppGraph) {
                         Text("How the Vault protects files", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
                         Spacer(Modifier.height(FtSpacing.xs))
                         Text(
-                            "AES-256-GCM encryption with a fresh random IV per file, keys derived from your password with PBKDF2-HMAC-SHA256 (600,000 iterations) and a random per-vault salt. File names live only inside the encrypted manifest. The key exists in memory only while unlocked and is wiped on lock.",
+                            "AES-256-GCM per file (fresh IV each), key from PBKDF2-HMAC-SHA256 at 600k iterations with a random salt. Names live only in the encrypted manifest; the key is wiped on lock.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                         )

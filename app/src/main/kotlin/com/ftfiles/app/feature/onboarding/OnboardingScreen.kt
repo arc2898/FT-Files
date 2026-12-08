@@ -151,7 +151,7 @@ private fun OnboardingPageWelcome() {
         Text("Welcome to FT-Files", style = MaterialTheme.typography.headlineLarge, color = scheme.onBackground)
         Spacer(Modifier.height(FtSpacing.sm))
         Text(
-            "A storage workstation for Android: browse files across drives, inspect storage and disk images, work with archives, and keep private files encrypted — with nothing shown unless Android reports it on your device.",
+            "Browse drives, extract archives, inspect disk images, view media and documents, and encrypt private files — showing only what Android reports on this device.",
             style = MaterialTheme.typography.bodyLarge,
             color = scheme.onSurfaceVariant,
         )
