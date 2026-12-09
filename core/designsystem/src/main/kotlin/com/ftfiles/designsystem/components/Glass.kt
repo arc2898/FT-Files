@@ -65,10 +65,14 @@ fun FtGlassSurface(
     fullEffects: Boolean = true,
     contentAlignment: Alignment = Alignment.Center,
     interactive: Boolean = false,
+    /** Surface alpha; 0f = fully transparent shell, content (icons) still drawn. Default keeps previous 72%/96%. */
+    surfaceAlpha: Float? = null,
+    /** Rendering style hook (Glass/Frosted/Glow/Bubble) applied to border + highlights + shadow. */
+    style: FtGlassStyle = FtGlassStyle.GLASS,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val alpha = if (fullEffects) FtGlass.SURFACE_ALPHA_FULL else FtGlass.SURFACE_ALPHA_REDUCED
+    val alpha = (surfaceAlpha ?: if (fullEffects) FtGlass.SURFACE_ALPHA_FULL else FtGlass.SURFACE_ALPHA_REDUCED).coerceIn(0f, 1f)
     val surfaceColor = scheme.surface.copy(alpha = alpha)
     // Reflection physics: a specular highlight follows the pointer and the
     // surface springs down on press — light-reactive glass, no fake blur.
@@ -93,20 +97,38 @@ fun FtGlassSurface(
     } else {
         Modifier
     }
+    val pressedBorder = if (interactive && pressed) 0.30f else FtGlass.BORDER_ALPHA
+    val styleBorderBoost = when (style) {
+        FtGlassStyle.GLASS -> 0f
+        FtGlassStyle.FROSTED -> 0.06f
+        FtGlassStyle.GLOW -> 0.10f
+        FtGlassStyle.BUBBLE -> 0.08f
+    }
     val borderColor = if (interactive && pressed) {
-        scheme.onSurface.copy(alpha = 0.22f)
+        scheme.onSurface.copy(alpha = 0.22f + styleBorderBoost)
     } else {
-        scheme.onSurface.copy(alpha = FtGlass.BORDER_ALPHA)
+        scheme.onSurface.copy(alpha = (FtGlass.BORDER_ALPHA + styleBorderBoost).coerceAtMost(0.35f))
+    }
+    val shadowBase = if (fullEffects) 14.dp else 3.dp
+    val shadowBoost = when (style) {
+        FtGlassStyle.GLASS -> 0.dp
+        FtGlassStyle.FROSTED -> (-4).dp
+        FtGlassStyle.GLOW -> 6.dp
+        FtGlassStyle.BUBBLE -> 8.dp
     }
     Box(
         modifier = modifier
             .then(interactiveModifier)
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
             .shadow(
-                elevation = if (fullEffects) 14.dp else 3.dp,
+                elevation = shadowBase + shadowBoost,
                 shape = shape,
                 ambientColor = Color.Black.copy(alpha = 0.10f),
-                spotColor = Color.Black.copy(alpha = 0.14f),
+                spotColor = when (style) {
+                    FtGlassStyle.GLOW -> scheme.primary.copy(alpha = 0.30f)
+                    FtGlassStyle.BUBBLE -> Color.White.copy(alpha = 0.18f)
+                    else -> Color.Black.copy(alpha = 0.14f)
+                },
             )
             .clip(shape)
             .background(surfaceColor)
@@ -333,6 +355,8 @@ fun FtMinimalDock(
     @Suppress("UNUSED_EXPRESSION")
     scheme
 }
+
+enum class FtGlassStyle { GLASS, FROSTED, GLOW, BUBBLE }
 
 /** Small lettered drive chip, e.g. "A:" — shared by home, sidebar and explorer. */
 @Composable

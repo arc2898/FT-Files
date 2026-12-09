@@ -6,7 +6,7 @@ android {
     namespace = "com.ftfiles.storage"
     compileSdk {
         version = release(37) {
-            minorApiLevel = 1
+            minorApiLevel = 2
         }
     }
 
@@ -30,6 +30,7 @@ android {
 }
 
 dependencies {
+    api(project(":core:storage-core"))
     implementation(project(":core:model"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.shizuku.api)

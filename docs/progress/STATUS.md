@@ -1,6 +1,6 @@
 # STATUS — FT-Files
 
-Last updated: 2026-12-08 (session 1). Evidence levels are exact:
+Last updated: 2026-12-09 (session 5). Evidence levels are exact:
 implemented ≠ compiled ≠ unit-tested ≠ emulator-verified ≠ device-verified.
 
 ## Verified in this session
@@ -169,6 +169,48 @@ Implemented in code (NOT yet compiled — host pwsh spawn still failing):
   (install Success on both). Video playback and Drive/Shizuku runtime
   paths remain device-interaction-verified-pending (no test media/account
   in this session).
+
+## Session 5 addendum — Windows desktop product (FT-Files for Windows)
+
+Owner decision: bring FT-Files to Windows "as it is, but more advanced", meeting
+PC capabilities instead of mobile limits. Approach accepted: Compose Multiplatform
+Desktop (Kotlin/JVM) — no JavaScript, no web wrapper (project rules). See
+ADR-0004 and docs/architecture/DESKTOP_ARCHITECTURE.md.
+
+- **Repository restructure:** `:app` → `:apps:android`, `:desktop` → `:apps:desktop`,
+  new `:tools:benchmark`. Portable storage extracted to `:core:storage-core`
+  (`StorageProvider`, `FileStorageProvider`); `:core:storage` keeps Android
+  providers and depends on it via `api`. AGENTS.md module map updated.
+- **Android build after extraction:** `:core:storage:compileDebugKotlin` ✅
+  (after making `runStorage`/`validateEntryName` public provider helpers).
+  Full `:apps:android:assembleDebug` after the module rename: ⏳ pending
+  (host `pwsh` spawn outage mid-session; retry when the shell recovers).
+- **Desktop toolchain:** Compose Multiplatform 1.12.2 + Kotlin 2.4.10, JDK 21.
+  `:apps:desktop:compileKotlin` ✅ and `:apps:desktop:run` ✅ (window launched,
+  closed cleanly, BUILD SUCCESSFUL). Design-system sources shared from
+  `:core:designsystem` (pure Compose, no Android APIs).
+- **Desktop D1 implemented (code written):** Finder-style persistent-sidebar
+  shell; Home (real drives, quick access, system info); Explorer (real Windows
+  paths, breadcrumbs, multi-select, copy/cut/paste, rename, delete with confirm,
+  new folder, sortable columns, bounded recursive search, details panel, context
+  menus, keyboard shortcuts); Drives; USB Center (real Get-Disk/Win32 data);
+  Partition Inspector (raw `\\.\PhysicalDriveN` prefix + shared GPT/MBR parser,
+  image files without elevation); Archive Manager (shared ZIP engine);
+  Settings (persisted under %APPDATA%\FT-Files); right-click "Write to USB…"
+  for ISO/IMG/RAW (system/boot disk never offered, typed confirmation, access
+  probed for real).
+- **Benchmark harness:** `:tools:benchmark` module + docs/performance/BENCHMARKS.md
+  methodology (W1–W9 workloads, Explorer/robocopy baselines, no unmeasured claims).
+  Harness compiles ✅; a first measured run is pending (host shell outage).
+- **Android assembleDebug is currently blocked by pre-existing untracked WIP files**
+  (`apps/android/.../feature/categories/CategoryScreen.kt`,
+  `.../feature/library/LibraryScreens.kt`): they do not parse (duplicated function
+  signature inside `GridEntryCard`; a syntax error in LibraryScreens). They are
+  user/other-agent work and were left untouched. `:core:storage:compileDebugKotlin`
+  (the module this session changed) passes.
+- **Pending verification (host shell outage):** the benchmark run and the
+  post-restructure Android assembleDebug. The pwsh spawn failure (os error 5) is a
+  host fault, documented before in this file.
 
 ## Exact next action (when shell works)
 

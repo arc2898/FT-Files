@@ -1,8 +1,10 @@
 package com.ftfiles.designsystem.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,10 +39,13 @@ import com.ftfiles.designsystem.theme.FtRadii
 import com.ftfiles.designsystem.theme.FtSpacing
 
 /** Standard FT-Files surface card: flat, 1dp hairline, generous radius. Not every element is a card — use sparingly. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FtCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     cornerRadius: Dp = FtRadii.container,
     contentPadding: Dp = FtSpacing.md,
     content: @Composable () -> Unit,
@@ -49,10 +54,14 @@ fun FtCard(
     val shape = RoundedCornerShape(cornerRadius)
     var mod = modifier
         .clip(shape)
-        .background(scheme.surface)
-        .border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), shape)
+        .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surface)
+        .border(1.dp, if (selected) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant.copy(alpha = 0.7f), shape)
     if (onClick != null) {
-        mod = mod.clickable(onClick = onClick)
+        mod = if (onLongClick != null) {
+            mod.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        } else {
+            mod.clickable(onClick = onClick)
+        }
     }
     Box(modifier = mod.padding(contentPadding)) {
         content()

@@ -27,18 +27,22 @@ define truth; this file defines how we work.
 ## Architecture & modules
 
 ```
-:app                 UI shell, features, navigation, ViewModels, manual DI graph
+:apps:android        UI shell, features, navigation, ViewModels, manual DI graph
+:apps:desktop        FT-Files for Windows (Compose Multiplatform Desktop, JVM)
 :core:model          Pure-Kotlin domain models (no Android deps, JVM-testable)
 :core:designsystem   Theme engine, tokens, icons registry, glass dock, components
-:core:storage        StorageProvider abstraction, File + SAF providers, drive registry,
-                     MediaStore catalog, USB enumeration, access checks
+:core:storage-core   StorageProvider contract + real filesystem provider (pure JVM)
+:core:storage        Android providers (SAF, MediaStore, Shizuku), drive registry, USB
 :engines:archive     Pure-Kotlin streaming ZIP engine (zip-slip protected)
 :engines:partitions  Pure-Kotlin defensive GPT/MBR parser + fs signature sniffing
+:engines:office      OOXML/ODF pull-parser
 ```
 
 Dependency rules: features → domain contracts → providers/engines → core.
 Features never reach into another feature's internals. No circular dependencies.
 Add a module only when a real implementation needs it (no empty ceremony modules).
+`:apps:desktop` depends on `:core:model`, `:core:storage-core` and `:engines:*` only;
+it must never depend on Android-only modules.
 
 ## Language & native policy
 

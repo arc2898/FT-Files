@@ -202,6 +202,10 @@ object FtIcons {
     val Back: ImageVector = strokeIcon("back") {
         moveTo(14f, 5.5f); lineTo(8f, 12f); lineTo(14f, 18.5f)
     }
+    val ArrowUp: ImageVector = strokeIcon("arrowUp") {
+        moveTo(12f, 19f); verticalLineTo(5.5f)
+        moveTo(6.5f, 11f); lineTo(12f, 5.5f); lineTo(17.5f, 11f)
+    }
     val More: ImageVector = filledIcon("more") {
         moveTo(12f, 8f); curveTo(13.1f, 8f, 14f, 8.9f, 14f, 10f); curveTo(14f, 11.1f, 13.1f, 12f, 12f, 12f); curveTo(10.9f, 12f, 10f, 11.1f, 10f, 10f); curveTo(10f, 8.9f, 10.9f, 8f, 12f, 8f); close()
         moveTo(12f, 14f); curveTo(13.1f, 14f, 14f, 14.9f, 14f, 16f); curveTo(14f, 17.1f, 13.1f, 18f, 12f, 18f); curveTo(10.9f, 18f, 10f, 17.1f, 10f, 16f); curveTo(10f, 14.9f, 10.9f, 14f, 12f, 14f); close()

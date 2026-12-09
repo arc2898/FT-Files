@@ -161,9 +161,10 @@ Captured on the Android 37 emulator and a physical device during verification (`
 | Android 17 (API 37) | Primary target / emulator-verified |
 | Android 13–16 | Supported by API guards; device-verify per feature |
 | Android 7–12 | minSdk 24; scoped-storage paths degrade honestly |
-| Desktop / Web | Not supported |
+| Windows desktop | In development (`:apps:desktop`, Compose Multiplatform) |
+| Web | Not supported |
 
-FT-Files is a native Android application. It is not a cross-platform or web app.
+FT-Files is a native Android application with a native Windows desktop companion in development. It is not a cross-platform or web app.
 
 ---
 
@@ -175,10 +176,12 @@ FT-Files separates its functionality into independent modules.
 
 | Module | Responsibility |
 |---|---|
-| `:app` | Shell, navigation, features, settings, vault & Drive logic |
+| `:apps:android` | Android shell, navigation, features, settings, vault & Drive logic |
+| `:apps:desktop` | FT-Files for Windows (Compose Desktop): Finder-style UI, drives, disk tools |
 | `:core:model` | Pure-Kotlin domain models (no Android dependencies) |
 | `:core:designsystem` | Theme engine, tokens, icon registry, glass components |
-| `:core:storage` | Storage providers (File/SAF/Drive/Shizuku), drive registry, USB |
+| `:core:storage-core` | StorageProvider contract + real filesystem provider (shared JVM) |
+| `:core:storage` | Android providers (SAF/MediaStore/Shizuku), drive registry, USB |
 | `:engines:archive` | Streaming ZIP engine (zip-slip safe) |
 | `:engines:partitions` | Defensive GPT/MBR parser + filesystem signatures |
 | `:engines:office` | OOXML/ODF pull-parser (Word/Sheets/Slides) |
