@@ -1,10 +1,7 @@
 // FT-Files Desktop (Windows) — Compose Multiplatform on the JVM.
 //
-// Shares pure-Kotlin code with the Android app:
-//   :core:model, :core:storage-core, :engines:* (archive, partitions, office)
-// and compiles the same Compose design-system sources from :core:designsystem
-// (they contain no Android APIs). Android-only modules (:app, :core:storage)
-// are not dependencies of this module.
+// Shares Kotlin Multiplatform domain models and Compose UI with Android.
+// Platform-specific storage, media, drive and window integration remains here.
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -17,7 +14,6 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
-    sourceSets["main"].kotlin.srcDir("../../core/designsystem/src/main/kotlin")
 }
 
 java {
@@ -33,6 +29,7 @@ dependencies {
     implementation(compose.animation)
 
     implementation(project(":core:model"))
+    implementation(project(":core:designsystem"))
     implementation(project(":core:storage-core"))
     implementation(project(":engines:archive"))
     implementation(project(":engines:partitions"))
