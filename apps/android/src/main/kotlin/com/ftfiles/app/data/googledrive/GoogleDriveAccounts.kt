@@ -76,12 +76,15 @@ class GoogleDriveAccounts(private val context: Context) {
         _accounts.value.map { it.id to "Google Drive · ${it.email}" }
 
     fun buildAuthUrl(clientId: String): String {
+        require(clientId.isNotBlank()) { "Google OAuth Client ID must not be blank." }
         val verifier = randomToken(64)
-        pendingVerifier = verifier
-        pendingClientId = clientId
         val challenge = base64Url(sha256(verifier.toByteArray(Charsets.US_ASCII)))
         val state = randomToken(24)
-        pendingState = state
+        synchronized(lock) {
+            pendingVerifier = verifier
+            pendingClientId = clientId
+            pendingState = state
+        }
         val params = linkedMapOf(
             "client_id" to clientId,
             "response_type" to "code",
