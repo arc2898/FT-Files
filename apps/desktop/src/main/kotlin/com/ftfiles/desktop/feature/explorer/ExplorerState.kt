@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ftfiles.core.model.FileEntry
+import com.ftfiles.core.model.FileSortMode
+import com.ftfiles.core.model.sortFileEntries
 import com.ftfiles.core.model.FileTypes
 import com.ftfiles.core.model.StorageResult
 import com.ftfiles.desktop.data.DesktopPlacesStore
@@ -87,14 +89,13 @@ class ExplorerState(
         get() {
             val showHidden = settings().showHiddenFiles
             val filtered = entries.filter { showHidden || !File(it.locator).isHidden }
-            val comparator: Comparator<FileEntry> = when (sortMode) {
-                SortMode.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                SortMode.MODIFIED -> compareBy { it.lastModifiedMillis ?: 0L }
-                SortMode.SIZE -> compareBy { it.sizeBytes ?: 0L }
-                SortMode.TYPE -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.extension.ifEmpty { it.name } }
+            val commonSortMode = when (sortMode) {
+                SortMode.NAME -> if (sortAscending) FileSortMode.NAME_ASC else FileSortMode.NAME_DESC
+                SortMode.MODIFIED -> if (sortAscending) FileSortMode.MODIFIED_ASC else FileSortMode.MODIFIED_DESC
+                SortMode.SIZE -> if (sortAscending) FileSortMode.SIZE_ASC else FileSortMode.SIZE_DESC
+                SortMode.TYPE -> if (sortAscending) FileSortMode.TYPE_ASC else FileSortMode.TYPE_DESC
             }
-            val ordered = filtered.sortedWith(compareByDescending<FileEntry> { it.isDirectory }.then(comparator))
-            return if (sortAscending) ordered else ordered.reversed()
+            return sortFileEntries(filtered, commonSortMode)
         }
 
     fun open(path: String, recordHistory: Boolean = true) {

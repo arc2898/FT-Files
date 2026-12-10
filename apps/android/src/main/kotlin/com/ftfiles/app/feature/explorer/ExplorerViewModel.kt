@@ -6,6 +6,8 @@ import com.ftfiles.app.data.AppGraph
 import com.ftfiles.app.data.FtDefaultView
 import com.ftfiles.app.data.FtSortMode
 import com.ftfiles.core.model.FileEntry
+import com.ftfiles.core.model.FileSortMode
+import com.ftfiles.core.model.sortFileEntries
 import com.ftfiles.core.model.OperationStatus
 import com.ftfiles.core.model.OperationType
 import com.ftfiles.core.model.StorageResult
@@ -122,16 +124,7 @@ class ExplorerViewModel(private val graph: AppGraph) : ViewModel() {
             (showHidden || !entry.name.startsWith(".")) &&
                 (query.isBlank() || entry.name.contains(query.trim(), ignoreCase = true))
         }
-        val comparator: Comparator<FileEntry> = when (sortMode) {
-            FtSortMode.NAME_ASC -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FtSortMode.NAME_DESC -> compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FtSortMode.SIZE_DESC -> compareByDescending<FileEntry> { it.sizeBytes ?: -1L }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FtSortMode.SIZE_ASC -> compareBy<FileEntry> { it.sizeBytes ?: Long.MAX_VALUE }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FtSortMode.MODIFIED_DESC -> compareByDescending<FileEntry> { it.lastModifiedMillis ?: 0L }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-            FtSortMode.MODIFIED_ASC -> compareBy<FileEntry> { it.lastModifiedMillis ?: Long.MAX_VALUE }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        }
-        // Folders first, then the chosen ordering within each group.
-        return filtered.sortedWith(compareByDescending<FileEntry> { it.isDirectory }.then(comparator))
+        return sortFileEntries(filtered, FileSortMode.valueOf(sortMode.name))
     }
 
     private fun refreshView() {
