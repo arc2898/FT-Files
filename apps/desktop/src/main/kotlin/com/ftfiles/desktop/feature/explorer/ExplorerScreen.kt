@@ -46,7 +46,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -66,7 +65,7 @@ import com.ftfiles.core.model.FileTypes
 import com.ftfiles.core.model.SizeFormat
 import com.ftfiles.designsystem.components.FtCircleIconButton
 import com.ftfiles.designsystem.components.FtEmptyState
-import com.ftfiles.designsystem.components.ftFileEntryIcon
+import com.ftfiles.designsystem.components.FtFileEntryIcon
 import com.ftfiles.designsystem.components.FtLoadingState
 import com.ftfiles.designsystem.icons.FtIcons
 import com.ftfiles.designsystem.theme.FtRadii
@@ -458,7 +457,7 @@ private fun EntryRow(
                 .padding(horizontal = FtSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(fileIcon(entry), contentDescription = null, tint = if (entry.isDirectory) scheme.primary else scheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+            FtFileEntryIcon(entry, modifier = Modifier.size(17.dp), tint = if (entry.isDirectory) scheme.primary else scheme.onSurfaceVariant)
             Spacer(Modifier.width(9.dp))
             Text(
                 entry.name,
@@ -551,7 +550,7 @@ private fun SearchResults(state: ExplorerState, onOpen: (SearchHit) -> Unit, onR
                     .padding(horizontal = FtSpacing.md, vertical = FtSpacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(fileIcon(hit.entry), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+                FtFileEntryIcon(hit.entry, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(FtSpacing.xs))
                 Column(Modifier.weight(1f)) {
                     Text(hit.entry.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -595,7 +594,7 @@ private fun DetailsPanel(state: ExplorerState, onClose: () -> Unit) {
         } else {
             Spacer(Modifier.height(FtSpacing.xs))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(fileIcon(selected), contentDescription = null, tint = scheme.primary, modifier = Modifier.size(26.dp))
+                FtFileEntryIcon(selected, modifier = Modifier.size(26.dp), tint = scheme.primary)
                 Spacer(Modifier.width(FtSpacing.xs))
                 Text(selected.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -708,4 +707,3 @@ private fun NewFolderDialog(state: ExplorerState) {
     )
 }
 
-fun fileIcon(entry: FileEntry): ImageVector = ftFileEntryIcon(entry)
