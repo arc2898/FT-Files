@@ -91,14 +91,14 @@ object VaultCrypto {
         }
 
     /** Encrypts [plaintext] → IV(12) ‖ ciphertext+tag. For the small manifest only. */
-    fun encryptBytes(key: SecretKeySpec, plaintext: ByteArray, aad: ByteArray): ByteArray {
+    fun encryptBytes(key: VaultKey, plaintext: ByteArray, aad: ByteArray): ByteArray {
         val iv = randomBytes(IV_BYTES)
         val cipher = encryptionCipher(key, iv, aad)
         return iv + cipher.doFinal(plaintext)
     }
 
     /** Decrypts IV(12) ‖ ciphertext+tag. Throws [AEADBadTagException] on wrong key/tamper. */
-    fun decryptBytes(key: SecretKeySpec, blob: ByteArray, aad: ByteArray): ByteArray {
+    fun decryptBytes(key: VaultKey, blob: ByteArray, aad: ByteArray): ByteArray {
         require(blob.size > IV_BYTES) { "Vault blob too short" }
         val iv = blob.copyOfRange(0, IV_BYTES)
         val cipher = decryptionCipher(key, iv, aad)
