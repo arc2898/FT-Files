@@ -9,6 +9,7 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import java.util.Arrays
 
 /**
  * Shadow Vault cryptography (spec §17).
@@ -19,6 +20,31 @@ import javax.crypto.spec.SecretKeySpec
  *  - Passwords and derived keys are never persisted; keys live in memory only
  *    and are wiped on lock. No custom/invented algorithms.
  */
+/**
+ * Owns the vault's retained key bytes so lock can zero the actual backing
+ * material. Cipher providers may still make internal copies during init; those
+ * provider-owned copies cannot be reliably erased by application code.
+ */
+class VaultKey internal constructor(keyBytes: ByteArray) {
+    private val material = keyBytes.copyOf()
+    private var wiped = false
+
+    @Synchronized
+    internal fun toSecretKeySpec(): SecretKeySpec {
+        check(!wiped) { "Vault key has been wiped" }
+        return SecretKeySpec(material.copyOf(), "AES")
+    }
+
+    @Synchronized
+    internal fun wipe() {
+        Arrays.fill(material, 0)
+        wiped = true
+    }
+
+    @Synchronized
+    internal fun isWiped(): Boolean = wiped
+}
+
 object VaultCrypto {
 
     const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
@@ -36,12 +62,15 @@ object VaultCrypto {
     fun randomBytes(count: Int): ByteArray = ByteArray(count).also { random.nextBytes(it) }
 
     /** Derives an AES key from [password]. Caller owns wiping [password] afterwards. */
-    fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int = ITERATIONS): SecretKeySpec {
+    fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int = ITERATIONS): VaultKey {
         val spec = PBEKeySpec(password, salt, iterations, KEY_BITS)
         try {
-            val factory = SecretKeyFactory.getInstance(KDF_ALGORITHM)
-            val encoded = factory.generateSecret(spec).encoded
-            return SecretKeySpec(encoded, "AES")
+            val encoded = SecretKeyFactory.getInstance(KDF_ALGORITHM).generateSecret(spec).encoded
+            try {
+                return VaultKey(encoded)
+            } finally {
+                Arrays.fill(encoded, 0)
+            }
         } finally {
             spec.clearPassword()
         }
@@ -49,15 +78,15 @@ object VaultCrypto {
 
     fun entryAad(entryId: String): ByteArray = ENTRY_AAD_PREFIX + entryId.toByteArray(Charsets.UTF_8)
 
-    fun encryptionCipher(key: SecretKeySpec, iv: ByteArray, aad: ByteArray): Cipher =
+    fun encryptionCipher(key: VaultKey, iv: ByteArray, aad: ByteArray): Cipher =
         Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            init(Cipher.ENCRYPT_MODE, key.toSecretKeySpec(), GCMParameterSpec(GCM_TAG_BITS, iv))
             updateAAD(aad)
         }
 
-    fun decryptionCipher(key: SecretKeySpec, iv: ByteArray, aad: ByteArray): Cipher =
+    fun decryptionCipher(key: VaultKey, iv: ByteArray, aad: ByteArray): Cipher =
         Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            init(Cipher.DECRYPT_MODE, key.toSecretKeySpec(), GCMParameterSpec(GCM_TAG_BITS, iv))
             updateAAD(aad)
         }
 
@@ -77,7 +106,7 @@ object VaultCrypto {
     }
 
     /** Streaming encrypt: writes IV first, then ciphertext. Returns bytes written (ciphertext side). */
-    fun encryptStream(key: SecretKeySpec, entryId: String, input: InputStream, output: OutputStream): Long {
+    fun encryptStream(key: VaultKey, entryId: String, input: InputStream, output: OutputStream): Long {
         val iv = randomBytes(IV_BYTES)
         output.write(iv)
         val cipher = encryptionCipher(key, iv, entryAad(entryId))
@@ -100,7 +129,12 @@ object VaultCrypto {
     }
 
     /** Streaming decrypt of IV(12) ‖ ciphertext. Throws on authentication failure. */
-    fun decryptStream(key: SecretKeySpec, entryId: String, input: InputStream, output: OutputStream): Long {
+    /**
+     * Streaming decrypt primitive. AES-GCM may emit plaintext from update() before
+     * doFinal() verifies the authentication tag; callers must write to private
+     * staging storage and expose bytes only after this method returns successfully.
+     */
+    internal fun decryptStream(key: VaultKey, entryId: String, input: InputStream, output: OutputStream): Long {
         val iv = ByteArray(IV_BYTES)
         var readTotal = 0
         while (readTotal < IV_BYTES) {
@@ -127,11 +161,7 @@ object VaultCrypto {
         return total
     }
 
-    fun wipe(key: SecretKeySpec?) {
-        try {
-            java.util.Arrays.fill(key?.encoded, 0)
-        } catch (_: Exception) {
-            // best effort; key object is dropped regardless
-        }
+    fun wipe(key: VaultKey?) {
+        key?.wipe()
     }
 }

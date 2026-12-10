@@ -8,7 +8,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import javax.crypto.AEADBadTagException
-import javax.crypto.spec.SecretKeySpec
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -43,7 +43,7 @@ class VaultManager(private val context: Context) {
     private val manifestFile: File get() = File(storeDir, "manifest.enc")
 
     @Volatile
-    private var unlockedKey: SecretKeySpec? = null
+    private var unlockedKey: VaultKey? = null
 
     @Volatile
     private var salt: ByteArray? = null
@@ -130,15 +130,31 @@ class VaultManager(private val context: Context) {
             entry
         }
 
-    /** Decrypts [entry] into [output]. Throws on authentication failure (corruption/wrong key). */
+    /**
+     * Decrypts [entry] only into a private staging file until AES-GCM verifies
+     * its final authentication tag. No unauthenticated plaintext is sent to
+     * the caller-provided output stream.
+     */
     suspend fun exportEntry(entry: VaultEntry, output: OutputStream) = withContext(Dispatchers.IO) {
         val key = unlockedKey ?: throw IllegalStateException("Vault is locked")
         val blob = File(blobsDir, "${entry.id}.ftv")
         check(blob.exists()) { "Vault entry data is missing" }
-        FileInputStream(blob).use { input ->
-            VaultCrypto.decryptStream(key, entry.id, input, output)
+        val stagedPlaintext = File(context.cacheDir, "vault-export-${UUID.randomUUID()}.tmp")
+        try {
+            FileInputStream(blob).use { input ->
+                FileOutputStream(stagedPlaintext).use { stagedOutput ->
+                    VaultCrypto.decryptStream(key, entry.id, input, stagedOutput)
+                    stagedOutput.fd.sync()
+                }
+            }
+            FileInputStream(stagedPlaintext).use { verifiedInput ->
+                verifiedInput.copyTo(output, bufferSize = 64 * 1024)
+            }
+            output.flush()
+        } finally {
+            // Best-effort removal of the private plaintext staging file.
+            stagedPlaintext.delete()
         }
-        output.flush()
         Unit
     }
 

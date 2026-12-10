@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import javax.crypto.AEADBadTagException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VaultCryptoTest {
@@ -54,4 +55,20 @@ class VaultCryptoTest {
             VaultCrypto.decryptStream(key, "entry-2", ByteArrayInputStream(encryptedOut.toByteArray()), ByteArrayOutputStream())
         }
     }
+
+    @Test fun wipingVaultKeyRemovesRetainedKeyMaterial() {
+        val salt = VaultCrypto.randomBytes(VaultCrypto.SALT_BYTES)
+        val key = VaultCrypto.deriveKey("wipe test password".toCharArray(), salt, iterations = 10_000)
+        val iv = VaultCrypto.randomBytes(VaultCrypto.IV_BYTES)
+        VaultCrypto.encryptionCipher(key, iv, VaultCrypto.MANIFEST_AAD)
+
+        VaultCrypto.wipe(key)
+
+        assertThrows(IllegalStateException::class.java) {
+            VaultCrypto.encryptionCipher(key, iv, VaultCrypto.MANIFEST_AAD)
+        }
+        assertTrue(key.isWiped())
+    }
+
+
 }
