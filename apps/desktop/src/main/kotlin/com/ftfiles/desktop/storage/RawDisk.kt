@@ -15,7 +15,19 @@ data class PhysicalDisk(
     val operationalStatus: String,
     val isSystem: Boolean,
     val isBoot: Boolean,
-)
+    val uniqueId: String = "",
+    val serialNumber: String = "",
+    val path: String = "",
+) {
+    /** A stable identifier reported by Windows; blank means this disk is not write-eligible. */
+    val stableIdentity: String?
+        get() = uniqueId.trim().takeIf { it.isNotEmpty() }?.let { "unique:$it" }
+            ?: serialNumber.trim().takeIf { it.isNotEmpty() }?.let { "serial:$it" }
+            ?: path.trim().takeIf { it.isNotEmpty() }?.let { "path:$it" }
+
+    val isWriteEligible: Boolean
+        get() = !isSystem && !isBoot && sizeBytes != null && stableIdentity != null
+}
 
 /**
  * Raw physical-disk access on Windows.
@@ -55,7 +67,7 @@ object RawDisk {
 
     suspend fun listDisks(): List<PhysicalDisk> {
         val result = PowerShell.queryCsv(
-            "Get-Disk | Select-Object Number,FriendlyName,Size,BusType,PartitionStyle,OperationalStatus,IsSystem,IsBoot",
+            "Get-Disk | Select-Object Number,FriendlyName,Size,BusType,PartitionStyle,OperationalStatus,IsSystem,IsBoot,UniqueId,SerialNumber,Path",
         )
         if (result.error != null) return emptyList()
         return result.rows.mapNotNull { row ->
@@ -69,6 +81,9 @@ object RawDisk {
                 operationalStatus = row["OperationalStatus"]?.trim().orEmpty(),
                 isSystem = row["IsSystem"]?.trim()?.equals("True", ignoreCase = true) == true,
                 isBoot = row["IsBoot"]?.trim()?.equals("True", ignoreCase = true) == true,
+                uniqueId = row["UniqueId"]?.trim().orEmpty(),
+                serialNumber = row["SerialNumber"]?.trim().orEmpty(),
+                path = row["Path"]?.trim().orEmpty(),
             )
         }
     }
@@ -106,31 +121,100 @@ object RawDisk {
         return if (total == bytes) buffer else buffer.copyOf(total)
     }
 
-    /** Writes an image to a physical disk. Caller must have confirmed the exact target. */
+    /** Validates the exact target and returns its sector-aligned image length. */
+    internal fun validateImageWriteTarget(
+        expectedDisk: PhysicalDisk,
+        currentDisk: PhysicalDisk,
+        confirmation: String,
+        imageSizeBytes: Long,
+    ): Long {
+        require(expectedDisk.number >= 0) { "Invalid physical disk number" }
+        require(confirmation.trim() == expectedDisk.number.toString()) {
+            "Type the selected physical disk number to confirm this destructive write."
+        }
+        require(!expectedDisk.isSystem && !expectedDisk.isBoot) {
+            "FT-Files refuses to write to a system or boot disk."
+        }
+        require(currentDisk.number == expectedDisk.number) {
+            "The selected disk number changed. Refresh the disk list and confirm again."
+        }
+        require(!currentDisk.isSystem && !currentDisk.isBoot) {
+            "Windows reports this disk as a system or boot disk. The write was blocked."
+        }
+        val expectedIdentity = expectedDisk.stableIdentity
+            ?: throw IllegalArgumentException("Windows did not report a stable identifier for the selected disk. Writing is disabled.")
+        val currentIdentity = currentDisk.stableIdentity
+            ?: throw IllegalArgumentException("Windows no longer reports a stable identifier for the selected disk.")
+        require(expectedIdentity.equals(currentIdentity, ignoreCase = true)) {
+            "The selected physical disk identity changed. Refresh the list and confirm the new target."
+        }
+        val expectedSize = expectedDisk.sizeBytes
+            ?: throw IllegalArgumentException("Windows did not report the selected disk capacity.")
+        val currentSize = currentDisk.sizeBytes
+            ?: throw IllegalArgumentException("Windows no longer reports the selected disk capacity.")
+        require(expectedSize == currentSize) {
+            "The selected disk capacity changed. Refresh the list before writing."
+        }
+        require(imageSizeBytes > 0L) { "Image is empty" }
+        require(imageSizeBytes <= currentSize) {
+            "Image ($imageSizeBytes bytes) is larger than the selected disk ($currentSize bytes)."
+        }
+        require(imageSizeBytes <= Long.MAX_VALUE - (SECTOR - 1)) {
+            "Image is too large to calculate a sector-aligned write size."
+        }
+        val alignedSize = ((imageSizeBytes + SECTOR - 1) / SECTOR) * SECTOR
+        require(alignedSize <= currentSize) {
+            "The sector-aligned image size exceeds the selected disk capacity."
+        }
+        return alignedSize
+    }
+
+    /**
+     * Re-queries Windows immediately before opening the raw handle, validates
+     * stable disk identity/capacity and enforces the typed-number confirmation
+     * at the writer boundary rather than trusting only the Compose dialog.
+     */
     suspend fun writeImage(
-        diskNumber: Int,
+        expectedDisk: PhysicalDisk,
+        confirmation: String,
         image: File,
         onProgress: (written: Long, total: Long) -> Unit,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(image.isFile) { "Image not found: ${image.path}" }
             val total = image.length()
-            require(total > 0) { "Image is empty" }
-            RandomAccessFile("\\\\.\\PhysicalDrive$diskNumber", "rw").use { target ->
+            val currentDisk = listDisks().firstOrNull { it.number == expectedDisk.number }
+                ?: throw IllegalStateException("Windows no longer reports PhysicalDrive${expectedDisk.number}. Refresh the disk list.")
+            val alignedSize = validateImageWriteTarget(
+                expectedDisk = expectedDisk,
+                currentDisk = currentDisk,
+                confirmation = confirmation,
+                imageSizeBytes = total,
+            )
+            RandomAccessFile("\\\\.\\PhysicalDrive${expectedDisk.number}", "rw").use { target ->
                 RandomAccessFile(image, "r").use { source ->
+                    require(source.length() == total) { "The image file changed before writing began." }
                     val buffer = ByteArray(4 * 1024 * 1024)
                     var written = 0L
+                    var targetOffset = 0L
                     while (true) {
                         val read = source.read(buffer)
-                        if (read <= 0) break
-                        // Physical-drive writes must be sector-aligned; the last
-                        // chunk is padded with zeros to the next sector boundary.
+                        if (read < 0) break
+                        if (read == 0) continue
+                        written += read
+                        require(written <= total) { "The image file grew while it was being written." }
+
+                        // Physical-drive writes must be sector-aligned; only the final
+                        // partial sector is padded. The complete aligned size was
+                        // checked against the current target capacity above.
                         val padded = if (read % SECTOR == 0) read else ((read / SECTOR) + 1) * SECTOR
                         if (padded != read) buffer.fill(0, read, padded)
                         target.write(buffer, 0, padded)
-                        written += read
+                        targetOffset += padded
                         onProgress(written, total)
                     }
+                    require(written == total) { "The image file changed or was truncated during writing." }
+                    require(targetOffset == alignedSize) { "The aligned write length did not match the validated image size." }
                     target.fd.sync()
                 }
             }

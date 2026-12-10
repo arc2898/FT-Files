@@ -81,9 +81,13 @@ fun ImageWriteDialog(
         if (all.isEmpty()) {
             diskError = "Windows did not report any physical disks (PowerShell Get-Disk unavailable or timed out)."
         } else {
-            disks = all.filter { !it.isSystem && !it.isBoot }
+            disks = all.filter { it.isWriteEligible }
             if (disks?.isEmpty() == true) {
-                diskError = "Only the system/boot disk was reported. It is never offered as a write target."
+                diskError = if (all.none { !it.isSystem && !it.isBoot }) {
+                    "Only the system/boot disk was reported. It is never offered as a write target."
+                } else {
+                    "Windows did not report both a stable identifier and capacity for a safe non-system disk. Writing is disabled."
+                }
             }
         }
     }
@@ -198,6 +202,7 @@ fun ImageWriteDialog(
                                                     disk.sizeBytes?.let(SizeFormat::format),
                                                     disk.busType.takeIf { it.isNotBlank() },
                                                     disk.partitionStyle.takeIf { it.isNotBlank() },
+                                                    disk.stableIdentity?.let { "ID ${it.take(32)}" },
                                                 ).joinToString(" · "),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = scheme.onSurfaceVariant,
@@ -251,7 +256,7 @@ fun ImageWriteDialog(
                                             writeError = null
                                             progress = 0f
                                             scope.launch {
-                                                val result = RawDisk.writeImage(disk.number, image) { written, total ->
+                                                val result = RawDisk.writeImage(disk, confirmText.trim(), image) { written, total ->
                                                     val ratio = if (total > 0) written.toFloat() / total else 0f
                                                     if (ratio - progress > 0.002f || ratio >= 1f) {
                                                         progress = ratio

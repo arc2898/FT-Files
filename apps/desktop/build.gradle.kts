@@ -36,6 +36,7 @@ dependencies {
     implementation(project(":engines:office"))
 
     implementation(libs.kotlinx.coroutines.swing)
+    testImplementation(libs.junit)
 }
 
 compose.desktop {
