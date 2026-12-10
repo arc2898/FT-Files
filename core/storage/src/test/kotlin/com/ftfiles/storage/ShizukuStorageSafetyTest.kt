@@ -47,8 +47,14 @@ class ShizukuStorageSafetyTest {
                 validateShizukuDeletePath(path)
             }
         }
-        // User-managed files remain addressable below a non-root storage folder.
+        // Mount roots are protected, but user-managed folders beneath them are allowed.
+        listOf("/storage/emulated", "/storage/emulated/0", "/storage/self/primary", "/storage/ABCD-1234").forEach { path ->
+            assertThrows(IllegalArgumentException::class.java) {
+                validateShizukuDeletePath(path)
+            }
+        }
         validateShizukuDeletePath("/storage/emulated/0/Download/old.zip")
+        validateShizukuDeletePath("/storage/emulated/0/Android/data/com.example/cache")
     }
 
     @Test

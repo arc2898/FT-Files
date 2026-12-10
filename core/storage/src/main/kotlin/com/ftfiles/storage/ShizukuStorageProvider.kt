@@ -520,10 +520,17 @@ internal fun validateShizukuDeletePath(path: String) {
         "/data", "/data/data", "/data/user", "/data/user_de", "/data/app",
         "/data/system", "/data/misc", "/metadata", "/apex", "/storage",
     )
-    val protected = protectedRoots.any { root ->
-        normalized == root || (root != "/" && normalized.startsWith("$root/"))
+    val protectedByPolicy = protectedRoots.any { root ->
+        normalized == root || (root != "/" && root != "/storage" && normalized.startsWith("$root/"))
     }
-    require(!protected) {
-        "FT-Files blocks recursive deletion of protected system, application-data and storage roots."
+
+    // Protect storage mount points themselves, but allow operations on files and
+    // folders beneath a user's mounted volume (for example /storage/emulated/0/Download).
+    val pathSegments = normalized.removePrefix("/").split('/').filter { it.isNotEmpty() }
+    val storageMountRoot = pathSegments.firstOrNull() == "storage" &&
+        pathSegments.size <= 3
+
+    require(!protectedByPolicy && !storageMountRoot) {
+        "FT-Files blocks recursive deletion of protected system, application-data and storage mount roots."
     }
 }
