@@ -33,6 +33,16 @@ class ZipArchiveEngineTest {
         assertEquals(5L, listed[0].uncompressedSize)
     }
 
+    @Test fun listsApplyActualExpandedByteLimit() {
+        val bytes = makeZip(mapOf("a.txt" to "hello", "b.txt" to "world"))
+        assertThrows(ArchiveLimitException::class.java) {
+            ZipArchiveEngine.listEntries(
+                ByteArrayInputStream(bytes),
+                ArchiveLimits(maxEntries = 10, maxTotalUncompressedBytes = 8),
+            )
+        }
+    }
+
     @Test fun extractsSafely() {
         val bytes = makeZip(mapOf("a.txt" to "hello", "dir/b.txt" to "world!"))
         val dest = java.nio.file.Files.createTempDirectory("ft_extract_test").toFile()
@@ -46,7 +56,40 @@ class ZipArchiveEngineTest {
         }
     }
 
-    @Test fun rejectsZipSlip() {
+    @Test fun refusesToOverwriteExistingFiles() {
+        val bytes = makeZip(mapOf("a.txt" to "replacement"))
+        val dest = java.nio.file.Files.createTempDirectory("ft_extract_conflict").toFile()
+        try {
+            val existing = File(dest, "a.txt").apply { writeText("keep") }
+            assertThrows(ArchiveConflictException::class.java) {
+                ZipArchiveEngine.extractToDirectory(ByteArrayInputStream(bytes), dest)
+            }
+            assertEquals("keep", existing.readText())
+        } finally {
+            dest.deleteRecursively()
+        }
+    }
+
+    @Test fun rollsBackPartialExtractionWhenExpandedLimitIsExceeded() {
+        val bytes = makeZip(mapOf("first.txt" to "1234", "second.txt" to "5678"))
+        val dest = java.nio.file.Files.createTempDirectory("ft_extract_rollback").toFile()
+        try {
+            assertThrows(ArchiveLimitException::class.java) {
+                ZipArchiveEngine.extractToDirectory(
+                    ByteArrayInputStream(bytes),
+                    dest,
+                    ArchiveLimits(maxEntries = 10, maxTotalUncompressedBytes = 5),
+                )
+            }
+            assertFalse(File(dest, "first.txt").exists())
+            assertFalse(File(dest, "second.txt").exists())
+            assertTrue(dest.listFiles()?.isEmpty() == true)
+        } finally {
+            dest.deleteRecursively()
+        }
+    }
+
+    @Test fun rejectsZipSlipAndCrossPlatformPathAliases() {
         val dest = java.nio.file.Files.createTempDirectory("ft_slip_test").toFile()
         try {
             assertThrows(ArchiveSecurityException::class.java) {
@@ -54,6 +97,12 @@ class ZipArchiveEngineTest {
             }
             assertThrows(ArchiveSecurityException::class.java) {
                 ZipArchiveEngine.resolveInside(dest, "/abs.txt")
+            }
+            assertThrows(ArchiveSecurityException::class.java) {
+                ZipArchiveEngine.resolveInside(dest, "..\\evil.txt")
+            }
+            assertThrows(ArchiveSecurityException::class.java) {
+                ZipArchiveEngine.resolveInside(dest, "C:/evil.txt")
             }
             assertFalse(File(dest.parentFile, "evil.txt").exists())
         } finally {
