@@ -1,59 +1,126 @@
 package com.ftfiles.desktop.storage
 
 import java.io.File
+import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /**
  * Runs real PowerShell queries against Windows and returns parsed rows.
  *
- * This is genuine operating-system data (Win32/CIM), never sample content.
- * Every failure mode returns null or an empty list so callers can show an
- * honest "not available" state instead of guessing.
+ * Output is redirected to a temporary file so a full pipe cannot block the
+ * child before the timeout is evaluated. The process wait is cancellable and
+ * the child is terminated on timeout or coroutine cancellation.
  */
 object PowerShell {
 
     data class Result(val rows: List<Map<String, String>>, val error: String?)
 
+    private data class ProcessResult(
+        val exitCode: Int?,
+        val output: String,
+        val error: String?,
+    )
+
+    private const val MAX_OUTPUT_BYTES = 8L * 1024 * 1024
+
     suspend fun queryCsv(script: String, timeoutSeconds: Long = 20): Result = withContext(Dispatchers.IO) {
-        try {
-            val command = listOf(
-                "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                "-Command",
-                "\$OutputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; $script | ConvertTo-Csv -NoTypeInformation",
+        val command = listOf(
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-Command",
+            "\$OutputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8; $script | ConvertTo-Csv -NoTypeInformation",
+        )
+        val execution = execute(command, timeoutSeconds)
+        when {
+            execution.error != null -> Result(emptyList(), execution.error)
+            execution.exitCode != 0 -> Result(
+                emptyList(),
+                execution.output.trim().take(400).ifBlank { "PowerShell failed" },
             )
-            val process = ProcessBuilder(command).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return@withContext Result(emptyList(), "PowerShell timed out")
-            }
-            if (process.exitValue() != 0) {
-                return@withContext Result(emptyList(), output.trim().take(400).ifBlank { "PowerShell failed" })
-            }
-            Result(parseCsv(output), null)
-        } catch (e: Exception) {
-            Result(emptyList(), e.message ?: "PowerShell unavailable")
+            else -> Result(parseCsv(execution.output), null)
         }
     }
 
     /** Runs a command whose output is a single plain string (e.g. True/False). */
     suspend fun queryText(script: String, timeoutSeconds: Long = 15): String? = withContext(Dispatchers.IO) {
+        val command = listOf(
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-Command", script,
+        )
+        val execution = execute(command, timeoutSeconds)
+        if (execution.error != null || execution.exitCode != 0) null
+        else execution.output.trim().ifBlank { null }
+    }
+
+    private suspend fun execute(command: List<String>, timeoutSeconds: Long): ProcessResult {
+        require(timeoutSeconds > 0) { "Process timeout must be positive" }
+        val outputFile = File.createTempFile("ftfiles-powershell-", ".out")
+        var process: Process? = null
         try {
-            val command = listOf(
-                "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                "-Command", script,
-            )
-            val process = ProcessBuilder(command).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return@withContext null
+            val startedProcess = ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(outputFile)
+                .start()
+            process = startedProcess
+
+            val completed = try {
+                runInterruptible {
+                    startedProcess.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+                }
+            } catch (cancelled: CancellationException) {
+                terminate(startedProcess)
+                throw cancelled
             }
-            if (process.exitValue() != 0) null else output.trim().ifBlank { null }
-        } catch (_: Exception) {
-            null
+
+            if (!completed) {
+                terminate(startedProcess)
+                return ProcessResult(
+                    exitCode = null,
+                    output = "",
+                    error = "PowerShell timed out after $timeoutSeconds seconds",
+                )
+            }
+
+            if (outputFile.length() > MAX_OUTPUT_BYTES) {
+                return ProcessResult(
+                    exitCode = startedProcess.exitValue(),
+                    output = "",
+                    error = "PowerShell output exceeded the ${MAX_OUTPUT_BYTES / (1024 * 1024)} MiB safety limit",
+                )
+            }
+
+            val output = outputFile.readText(Charsets.UTF_8)
+            ProcessResult(
+                exitCode = startedProcess.exitValue(),
+                output = output,
+                error = null,
+            )
+        } catch (cancelled: CancellationException) {
+            process?.let(::terminate)
+            throw cancelled
+        } catch (failure: Exception) {
+            ProcessResult(
+                exitCode = null,
+                output = "",
+                error = failure.message ?: "PowerShell unavailable",
+            )
+        } finally {
+            process?.let { if (it.isAlive) terminate(it) }
+            outputFile.delete()
+        }
+    }
+
+    private fun terminate(process: Process) {
+        if (!process.isAlive) return
+        runCatching {
+            process.toHandle().descendants().forEach { child -> child.destroyForcibly() }
+        }
+        process.destroy()
+        if (!runCatching { process.waitFor(250, TimeUnit.MILLISECONDS) }.getOrDefault(false)) {
+            process.destroyForcibly()
+            runCatching { process.waitFor(2, TimeUnit.SECONDS) }
         }
     }
 
