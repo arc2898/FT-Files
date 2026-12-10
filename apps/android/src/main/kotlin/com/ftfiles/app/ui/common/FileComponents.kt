@@ -41,35 +41,20 @@ import com.ftfiles.core.model.FileCategory
 import com.ftfiles.core.model.FileEntry
 import com.ftfiles.core.model.FileTypes
 import com.ftfiles.designsystem.components.FtCircleIconButton
+import com.ftfiles.designsystem.components.FtFileEntryBadge
+import com.ftfiles.designsystem.components.ftFileCategoryColor
+import com.ftfiles.designsystem.components.ftFileCategoryIcon
+import com.ftfiles.designsystem.components.ftFileEntryIcon
 import com.ftfiles.designsystem.icons.FtIconRegistry
 import com.ftfiles.designsystem.icons.FtIcons
 import com.ftfiles.designsystem.theme.FtRadii
 import com.ftfiles.designsystem.theme.FtSpacing
 
-fun categoryColor(category: FileCategory): Color = when (category) {
-    FileCategory.IMAGES -> Color(0xFF7C5CD6)
-    FileCategory.VIDEOS -> Color(0xFFE5484D)
-    FileCategory.AUDIO -> Color(0xFFE8833A)
-    FileCategory.DOCUMENTS -> Color(0xFF3E7CD6)
-    FileCategory.ARCHIVES -> Color(0xFFA06A2C)
-    FileCategory.APK -> Color(0xFF3E9B6B)
-    FileCategory.OTHER -> Color(0xFF8A8A92)
-}
+fun categoryColor(category: FileCategory): Color = ftFileCategoryColor(category)
 
-fun categoryIcon(category: FileCategory): ImageVector = when (category) {
-    FileCategory.IMAGES -> FtIcons.Image
-    FileCategory.VIDEOS -> FtIcons.Video
-    FileCategory.AUDIO -> FtIcons.Music
-    FileCategory.DOCUMENTS -> FtIcons.Document
-    FileCategory.ARCHIVES -> FtIcons.Archive
-    FileCategory.APK -> FtIcons.App
-    FileCategory.OTHER -> FtIcons.Document
-}
+fun categoryIcon(category: FileCategory): ImageVector = ftFileCategoryIcon(category)
 
-fun entryIcon(entry: FileEntry): ImageVector = when {
-    entry.isDirectory -> FtIcons.Folder
-    else -> categoryIcon(FileTypes.categoryFor(entry.name, entry.mimeType))
-}
+fun entryIcon(entry: FileEntry): ImageVector = ftFileEntryIcon(entry)
 
 @Composable
 fun FileBadge(
@@ -78,21 +63,12 @@ fun FileBadge(
     size: Dp = 44.dp,
     thumbnail: Bitmap? = null,
 ) {
-    val category = if (entry.isDirectory) null else FileTypes.categoryFor(entry.name, entry.mimeType)
-    val tint = if (entry.isDirectory) MaterialTheme.colorScheme.primary else categoryColor(category ?: FileCategory.OTHER)
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(FtRadii.control))
-            .background(tint.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (thumbnail != null) {
-            Image(bitmap = thumbnail.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
-        } else {
-            Icon(imageVector = entryIcon(entry), contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.5f))
-        }
-    }
+    FtFileEntryBadge(
+        entry = entry,
+        modifier = modifier,
+        size = size,
+        thumbnail = thumbnail?.asImageBitmap(),
+    )
 }
 
 /** Standard file/folder list row with optional thumbnail lead-in. */

@@ -66,6 +66,7 @@ import com.ftfiles.core.model.FileTypes
 import com.ftfiles.core.model.SizeFormat
 import com.ftfiles.designsystem.components.FtCircleIconButton
 import com.ftfiles.designsystem.components.FtEmptyState
+import com.ftfiles.designsystem.components.ftFileEntryIcon
 import com.ftfiles.designsystem.components.FtLoadingState
 import com.ftfiles.designsystem.icons.FtIcons
 import com.ftfiles.designsystem.theme.FtRadii
@@ -707,15 +708,4 @@ private fun NewFolderDialog(state: ExplorerState) {
     )
 }
 
-fun fileIcon(entry: FileEntry): ImageVector {
-    if (entry.isDirectory) return FtIcons.Folder
-    return when (FileTypes.categoryFor(entry.name, entry.mimeType)) {
-        com.ftfiles.core.model.FileCategory.IMAGES -> FtIcons.Image
-        com.ftfiles.core.model.FileCategory.VIDEOS -> FtIcons.Video
-        com.ftfiles.core.model.FileCategory.AUDIO -> FtIcons.Music
-        com.ftfiles.core.model.FileCategory.DOCUMENTS -> FtIcons.Document
-        com.ftfiles.core.model.FileCategory.ARCHIVES -> FtIcons.Archive
-        com.ftfiles.core.model.FileCategory.APK -> FtIcons.App
-        else -> FtIcons.Document
-    }
-}
+fun fileIcon(entry: FileEntry): ImageVector = ftFileEntryIcon(entry)
