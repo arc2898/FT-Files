@@ -14,7 +14,7 @@ kotlin {
             }
         }
         minSdk = 24
-        compilerOptions.configure {
+        compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         }
     }
