@@ -98,9 +98,19 @@ object ZipArchiveEngine {
     fun resolveInside(destination: File, entryName: String): File {
         validateEntryName(entryName)
         val destCanonical = destination.canonicalFile
-        val target = File(destCanonical, entryName).canonicalFile
+        var current = destCanonical
+        val ignoreCase = File.separatorChar == '\\'
+        for (segment in entryName.split('/')) {
+            current = File(current, segment)
+            val absolutePath = current.absoluteFile.path
+            val canonicalPath = current.canonicalFile.path
+            if (!canonicalPath.equals(absolutePath, ignoreCase = ignoreCase)) {
+                throw ArchiveSecurityException("Symbolic-link or aliased path component rejected: $entryName")
+            }
+        }
+        val target = current.canonicalFile
         val inside = target.path == destCanonical.path ||
-            target.path.startsWith(destCanonical.path + File.separator)
+            target.path.startsWith(destCanonical.path + File.separator, ignoreCase = ignoreCase)
         if (!inside) {
             throw ArchiveSecurityException("Entry escapes destination (zip slip): $entryName")
         }

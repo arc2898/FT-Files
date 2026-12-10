@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNoException
 import org.junit.Test
 
 class ZipArchiveEngineTest {
@@ -91,6 +92,7 @@ class ZipArchiveEngineTest {
 
     @Test fun rejectsZipSlipAndCrossPlatformPathAliases() {
         val dest = java.nio.file.Files.createTempDirectory("ft_slip_test").toFile()
+        val outside = java.nio.file.Files.createTempDirectory("ft_slip_outside").toFile()
         try {
             assertThrows(ArchiveSecurityException::class.java) {
                 ZipArchiveEngine.resolveInside(dest, "../evil.txt")
@@ -104,9 +106,20 @@ class ZipArchiveEngineTest {
             assertThrows(ArchiveSecurityException::class.java) {
                 ZipArchiveEngine.resolveInside(dest, "C:/evil.txt")
             }
+
+            val link = File(dest, "linked")
+            try {
+                java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath())
+            } catch (failure: Exception) {
+                assumeNoException("Symbolic links are unavailable on this host", failure)
+            }
+            assertThrows(ArchiveSecurityException::class.java) {
+                ZipArchiveEngine.resolveInside(dest, "linked/escaped.txt")
+            }
             assertFalse(File(dest.parentFile, "evil.txt").exists())
         } finally {
             dest.deleteRecursively()
+            outside.deleteRecursively()
         }
     }
 
