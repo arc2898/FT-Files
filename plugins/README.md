@@ -24,8 +24,13 @@ index — no app update needed for new packs to appear in Discover.
 2. Zip the folder contents (manifest at zip root), upload it (repo release
    asset or any HTTPS URL), and compute its SHA-256 (`Get-FileHash file.zip`).
 3. Add an entry to `index.json` with the URL + checksum + size.
-4. Commit + push. The app fetches the index, verifies the checksum, and
-   only then extracts (zip-slip safe) and offers **Activate**.
+4. Use a plugin ID of 1–128 ASCII letters/digits/dots/underscores/hyphens,
+   beginning and ending with a letter or digit. Do not use path separators,
+   credentials in URLs, or consecutive dots. Publish a 64-character SHA-256
+   hex digest and the exact ZIP size (1–25 MiB).
+5. Commit + push. The app accepts HTTPS URLs only (including redirects), checks
+   the download size and digest, verifies that the archive manifest ID matches
+   the index ID, and only then extracts (zip-slip safe) and offers **Activate**.
 
 Packs are declarative: no code from a pack ever executes inside FT-Files.
 Executable features must be separately signed Android packages (see

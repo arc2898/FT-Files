@@ -33,6 +33,18 @@ object PluginDefaults {
     const val MAX_INDEX_BYTES: Long = 1024L * 1024L
 }
 
+internal fun isValidPluginId(id: String): Boolean {
+    if (id.length !in 1..128 || id.contains("..")) return false
+    return PLUGIN_ID_PATTERN.matches(id)
+}
+
+internal fun isValidPluginSha256(value: String): Boolean =
+    SHA256_PATTERN.matches(value)
+
+private val PLUGIN_ID_PATTERN = Regex("[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?")
+private val SHA256_PATTERN = Regex("[0-9a-fA-F]{64}")
+
+
 data class RemotePlugin(
     val id: String,
     val name: String,
@@ -66,24 +78,32 @@ class PluginRepository(private val context: Context) {
             requireHttps(url)
             val text = httpGetText(url, PluginDefaults.MAX_INDEX_BYTES)
             val root = JSONObject(text)
-            val arr = root.optJSONArray("plugins") ?: JSONObject().let { return@runCatching emptyList<RemotePlugin>() }
+            val arr = root.optJSONArray("plugins")
+                ?: return@runCatching emptyList<RemotePlugin>()
             val results = mutableListOf<RemotePlugin>()
+            val seenIds = mutableSetOf<String>()
             for (i in 0 until arr.length()) {
                 val entry = arr.optJSONObject(i) ?: continue
                 val id = entry.optString("id")
                 val downloadUrl = entry.optString("url")
                 val sha = entry.optString("sha256")
-                if (id.isBlank() || downloadUrl.isBlank() || sha.isBlank()) continue
+                val sizeBytes = entry.optLong("sizeBytes", -1L)
+
+                if (!isValidPluginId(id) || !seenIds.add(id)) continue
+                if (!isValidPluginSha256(sha)) continue
+                if (sizeBytes !in 1..PluginDefaults.MAX_PACK_BYTES) continue
+                if (runCatching { requireHttps(downloadUrl) }.isFailure) continue
+
                 results += RemotePlugin(
                     id = id,
-                    name = entry.optString("name", id),
-                    version = entry.optString("version", "?"),
-                    author = entry.optString("author", ""),
-                    description = entry.optString("description", ""),
-                    kind = entry.optString("kind", "icon-pack"),
+                    name = entry.optString("name", id).take(MAX_METADATA_TEXT_LENGTH),
+                    version = entry.optString("version", "?").take(MAX_METADATA_TEXT_LENGTH),
+                    author = entry.optString("author", "").take(MAX_METADATA_TEXT_LENGTH),
+                    description = entry.optString("description", "").take(MAX_METADATA_TEXT_LENGTH),
+                    kind = entry.optString("kind", "icon-pack").take(MAX_METADATA_TEXT_LENGTH),
                     downloadUrl = downloadUrl,
                     sha256 = sha.lowercase(),
-                    sizeBytes = entry.optLong("sizeBytes", -1L),
+                    sizeBytes = sizeBytes,
                 )
             }
             results
@@ -92,25 +112,54 @@ class PluginRepository(private val context: Context) {
 
     suspend fun install(remote: RemotePlugin): Result<InstalledPlugin> = withContext(Dispatchers.IO) {
         runCatching {
+            requireValidRemotePlugin(remote)
             requireHttps(remote.downloadUrl)
-            val stagingDownload = File(context.cacheDir, "plugin_dl_${remote.id}.zip").apply { parentFile?.mkdirs() }
-            downloadToFile(remote.downloadUrl, stagingDownload, PluginDefaults.MAX_PACK_BYTES)
-            val actualSha = sha256File(stagingDownload)
-            require(actualSha.equals(remote.sha256, ignoreCase = true)) {
-                "Checksum mismatch for ${remote.id} — refusing to install (possible tampering or wrong index)."
-            }
-            val stagingDir = File(pluginsRoot(), ".staging-${remote.id}")
-            stagingDir.deleteRecursively()
-            stagingDir.mkdirs()
-            stagingDownload.inputStream().use { input ->
-                ZipArchiveEngine.extractToDirectory(input, stagingDir)
-            }
-            parseManifest(stagingDir)
-            val destDir = File(pluginsRoot(), remote.id)
-            destDir.deleteRecursively()
-            check(stagingDir.renameTo(destDir)) { "Could not install pack files" }
-            stagingDownload.delete()
-            parseManifest(destDir).let { manifest ->
+
+            val root = pluginsRoot()
+            val stagingDownload = File(context.cacheDir, "plugin_dl_${remote.id}.zip")
+            val stagingDir = File(root, ".staging-${remote.id}")
+            val destDir = File(root, remote.id)
+
+            try {
+                downloadToFile(remote.downloadUrl, stagingDownload, PluginDefaults.MAX_PACK_BYTES)
+                require(stagingDownload.length() == remote.sizeBytes) {
+                    "Downloaded size does not match the plugin index for ${remote.id}."
+                }
+                val actualSha = sha256File(stagingDownload)
+                require(actualSha.equals(remote.sha256, ignoreCase = true)) {
+                    "Checksum mismatch for ${remote.id} — refusing to install (possible tampering or wrong index)."
+                }
+
+                stagingDir.deleteRecursively()
+                check(stagingDir.mkdirs()) { "Could not create plugin staging directory" }
+                stagingDownload.inputStream().use { input ->
+                    ZipArchiveEngine.extractToDirectory(input, stagingDir)
+                }
+
+                val stagedManifest = parseManifest(stagingDir)
+                require(stagedManifest.optString("id") == remote.id) {
+                    "Plugin manifest ID does not match the signed index entry."
+                }
+
+                // Keep the old pack until the new, verified tree is ready to swap.
+                val backupDir = File(root, ".backup-${remote.id}-${System.nanoTime()}")
+                val hadPreviousInstall = destDir.exists()
+                if (hadPreviousInstall) {
+                    check(destDir.renameTo(backupDir)) { "Could not preserve the existing plugin before update" }
+                }
+                try {
+                    check(stagingDir.renameTo(destDir)) { "Could not install pack files" }
+                } catch (installFailure: Exception) {
+                    if (hadPreviousInstall && backupDir.exists() && !backupDir.renameTo(destDir)) {
+                        installFailure.addSuppressed(
+                            IllegalStateException("The previous plugin is preserved at ${backupDir.absolutePath}"),
+                        )
+                    }
+                    throw installFailure
+                }
+
+                if (hadPreviousInstall) backupDir.deleteRecursively()
+                val manifest = parseManifest(destDir)
                 InstalledPlugin(
                     id = remote.id,
                     name = manifest.optString("name", remote.id),
@@ -119,7 +168,18 @@ class PluginRepository(private val context: Context) {
                     kind = manifest.optString("kind", remote.kind),
                     dir = destDir,
                 )
+            } finally {
+                stagingDownload.delete()
+                stagingDir.deleteRecursively()
             }
+        }
+    }
+
+    private fun requireValidRemotePlugin(remote: RemotePlugin) {
+        require(isValidPluginId(remote.id)) { "Invalid plugin ID" }
+        require(isValidPluginSha256(remote.sha256)) { "Invalid plugin SHA-256 checksum" }
+        require(remote.sizeBytes in 1..PluginDefaults.MAX_PACK_BYTES) {
+            "Plugin size is missing or exceeds the ${PluginDefaults.MAX_PACK_BYTES / (1024 * 1024)} MiB safety limit"
         }
     }
 
@@ -178,7 +238,10 @@ class PluginRepository(private val context: Context) {
     }
 
     fun removeInstalled(id: String): Boolean {
-        val dir = File(pluginsRoot(), id)
+        if (!isValidPluginId(id)) return false
+        val root = pluginsRoot().canonicalFile
+        val dir = File(root, id)
+        if (dir.canonicalFile.parentFile != root) return false
         return !dir.exists() || dir.deleteRecursively()
     }
 
@@ -188,18 +251,47 @@ class PluginRepository(private val context: Context) {
         return JSONObject(manifestFile.readText(Charsets.UTF_8))
     }
 
-    private fun requireHttps(url: String) {
-        require(url.startsWith("https://", ignoreCase = true)) { "Only HTTPS plugin URLs are accepted: $url" }
+    private fun requireHttps(rawUrl: String) {
+        val url = URL(rawUrl)
+        require(
+            url.protocol.equals("https", ignoreCase = true) &&
+                url.host.isNotBlank() &&
+                url.userInfo == null,
+        ) { "Only credential-free HTTPS URLs are accepted" }
+    }
+
+    private fun openHttpsConnection(rawUrl: String, acceptJson: Boolean = false): HttpURLConnection {
+        var currentUrl = URL(rawUrl)
+        repeat(MAX_HTTP_REDIRECTS + 1) {
+            requireHttps(currentUrl.toExternalForm())
+            val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = if (acceptJson) 15_000 else 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "FT-Files PluginClient")
+                if (acceptJson) setRequestProperty("Accept", "application/json")
+            }
+            val responseCode = try {
+                connection.responseCode
+            } catch (failure: Throwable) {
+                connection.disconnect()
+                throw failure
+            }
+
+            if (responseCode in 300..399) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                require(!location.isNullOrBlank()) { "Plugin server returned a redirect without a Location header" }
+                currentUrl = URL(currentUrl, location)
+            } else {
+                return connection
+            }
+        }
+        throw IllegalArgumentException("Plugin server exceeded the redirect limit")
     }
 
     private fun httpGetText(url: String, maxBytes: Long): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "FT-Files PluginClient")
-            setRequestProperty("Accept", "application/json")
-        }
+        val connection = openHttpsConnection(url, acceptJson = true)
         try {
             val code = connection.responseCode
             require(code in 200..299) { "Plugin index request failed (HTTP $code)" }
@@ -222,12 +314,7 @@ class PluginRepository(private val context: Context) {
     }
 
     private fun downloadToFile(url: String, dest: File, maxBytes: Long) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "FT-Files PluginClient")
-        }
+        val connection = openHttpsConnection(url)
         try {
             val code = connection.responseCode
             require(code in 200..299) { "Pack download failed (HTTP $code)" }
@@ -246,6 +333,11 @@ class PluginRepository(private val context: Context) {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private companion object {
+        const val MAX_HTTP_REDIRECTS = 5
+        const val MAX_METADATA_TEXT_LENGTH = 512
     }
 
     private fun sha256File(file: File): String {
