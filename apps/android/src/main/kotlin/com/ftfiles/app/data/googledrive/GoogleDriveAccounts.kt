@@ -12,6 +12,7 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -23,6 +24,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal fun validateGoogleOAuthState(
+    expectedClientId: String,
+    expectedState: String,
+    actualClientId: String,
+    actualState: String,
+) {
+    require(actualClientId == expectedClientId) {
+        "The OAuth client changed during sign-in. Start sign-in again."
+    }
+    require(actualState.isNotBlank() && actualState == expectedState) {
+        "Google sign-in state did not match. Rejecting this callback; start sign-in again."
+    }
+}
 
 data class DriveAccount(
     val id: String,
@@ -84,36 +99,70 @@ class GoogleDriveAccounts(private val context: Context) {
     @Volatile
     private var pendingState: String? = null
 
-    suspend fun completeAuth(clientId: String, clientSecret: String, code: String): Result<DriveAccount> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val verifier = pendingVerifier ?: throw IllegalStateException("Start sign-in again — no pending request found.")
-                val params = mutableMapOf(
-                    "grant_type" to "authorization_code",
-                    "code" to code,
-                    "redirect_uri" to REDIRECT_URI,
-                    "client_id" to clientId,
-                    "code_verifier" to verifier,
+    suspend fun completeAuth(
+        clientId: String,
+        clientSecret: String,
+        code: String,
+        state: String,
+    ): Result<DriveAccount> = withContext(Dispatchers.IO) {
+        try {
+            require(code.isNotBlank()) { "Google did not return an authorization code." }
+            val verifier = synchronized(lock) {
+                val expectedVerifier = pendingVerifier
+                    ?: throw IllegalStateException("Start sign-in again — no pending request found.")
+                val expectedClientId = pendingClientId
+                    ?: throw IllegalStateException("Start sign-in again — no pending client was recorded.")
+                val expectedState = pendingState
+                    ?: throw IllegalStateException("Start sign-in again — no pending state was recorded.")
+
+                validateGoogleOAuthState(
+                    expectedClientId = expectedClientId,
+                    expectedState = expectedState,
+                    actualClientId = clientId,
+                    actualState = state,
                 )
-                if (clientSecret.isNotBlank()) params["client_secret"] = clientSecret
-                val tokenResponse = postForm("https://oauth2.googleapis.com/token", params)
-                val accessToken = tokenResponse.optString("access_token")
-                require(accessToken.isNotBlank()) { "Google did not return an access token" }
-                val refreshToken = tokenResponse.optString("refresh_token")
-                require(refreshToken.isNotBlank()) { "Google did not return a refresh token — revoke prior access at myaccount.google.com/permissions and retry." }
-                val email = fetchEmail(accessToken)
-                val expiresInSeconds = tokenResponse.optLong("expires_in", 3600)
-                synchronized(lock) {
-                    tokenCache[email.ifBlank { UUID.randomUUID().toString() }] =
-                        CachedToken(accessToken, System.currentTimeMillis() + expiresInSeconds * 1000)
-                }
+
+                // Consume exactly once after validating the callback. A failed token
+                // exchange requires a fresh authorization request rather than replay.
+                pendingVerifier = null
+                pendingClientId = null
+                pendingState = null
+                expectedVerifier
+            }
+
+            val params = mutableMapOf(
+                "grant_type" to "authorization_code",
+                "code" to code,
+                "redirect_uri" to REDIRECT_URI,
+                "client_id" to clientId,
+                "code_verifier" to verifier,
+            )
+            if (clientSecret.isNotBlank()) params["client_secret"] = clientSecret
+            val tokenResponse = postForm("https://oauth2.googleapis.com/token", params)
+            val accessToken = tokenResponse.optString("access_token")
+            require(accessToken.isNotBlank()) { "Google did not return an access token" }
+            val refreshToken = tokenResponse.optString("refresh_token")
+            require(refreshToken.isNotBlank()) { "Google did not return a refresh token — revoke prior access at myaccount.google.com/permissions and retry." }
+            val email = fetchEmail(accessToken)
+            val expiresInSeconds = tokenResponse.optLong("expires_in", 3600)
+            val accountId = UUID.randomUUID().toString()
+            synchronized(lock) {
+                tokenCache[accountId] =
+                    CachedToken(accessToken, System.currentTimeMillis() + expiresInSeconds * 1000)
+            }
+            Result.success(
                 DriveAccount(
-                    id = UUID.randomUUID().toString(),
+                    id = accountId,
                     email = email.ifBlank { "Google Drive account" },
                     refreshTokenWrapped = wrapSecret(refreshToken),
-                )
-            }
+                ),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
         }
+    }
 
     fun addAccount(account: DriveAccount) {
         synchronized(lock) {

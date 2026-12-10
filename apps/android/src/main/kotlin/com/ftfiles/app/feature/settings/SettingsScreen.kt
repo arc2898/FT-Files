@@ -599,7 +599,7 @@ fun SettingsScreen(
     if (showDriveAdd) {
         var clientIdText by remember { mutableStateOf(current.googleOAuthClientId) }
         var secretText by remember { mutableStateOf(current.googleOAuthClientSecret) }
-        var codeText by remember { mutableStateOf("") }
+        var redirectText by remember { mutableStateOf("") }
         var driveError by remember { mutableStateOf<String?>(null) }
         var signingIn by remember { mutableStateOf(false) }
         AlertDialog(
@@ -612,7 +612,7 @@ fun SettingsScreen(
                     Text(
                         "1) In Google Cloud Console create an OAuth 2.0 client of type Android, and paste its Client ID (the client secret is only needed for Web-type clients).\n" +
                             "2) Tap Open Google sign-in and approve the drive scope.\n" +
-                            "3) Your browser will land on a redirect page that fails to load — copy the `code` value from the address bar and paste it below.",
+                            "3) Your browser may show a redirect page that fails to load — copy the entire redirect URL from the address bar and paste it below. FT-Files checks the returned state before exchanging the code.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -650,9 +650,9 @@ fun SettingsScreen(
                     ) { Text("Open Google sign-in") }
                     Spacer(Modifier.height(FtSpacing.sm))
                     androidx.compose.material3.OutlinedTextField(
-                        value = codeText,
-                        onValueChange = { codeText = it },
-                        label = { Text("Paste redirect code") },
+                        value = redirectText,
+                        onValueChange = { redirectText = it },
+                        label = { Text("Paste full redirect URL") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -665,15 +665,20 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val code = codeText.trim()
-                        if (code.isBlank() || signingIn) return@Button
+                        if (signingIn) return@Button
+                        val redirect = runCatching { parseGoogleOAuthRedirect(redirectText) }
+                            .getOrElse {
+                                driveError = it.message ?: "Paste the complete Google redirect URL."
+                                return@Button
+                            }
                         signingIn = true
                         driveError = null
                         scope.launch(Dispatchers.IO) {
                             val result = graph.googleDriveAccounts.completeAuth(
                                 clientId = clientIdText.trim(),
                                 clientSecret = secretText.trim(),
-                                code = code,
+                                code = redirect.code,
+                                state = redirect.state,
                             )
                             withContext(Dispatchers.Main) {
                                 signingIn = false
