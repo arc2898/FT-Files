@@ -29,7 +29,17 @@ class FileTypesTest {
     @Test fun sizeFormatting() {
         assertEquals("512 B", SizeFormat.format(512))
         assertEquals("1.0 KiB", SizeFormat.format(1024))
-        assertTrue(SizeFormat.format(1536).startsWith("1.5"))
+        assertEquals("1.5 KiB", SizeFormat.format(1536))
+        assertEquals("100 KiB", SizeFormat.format(102400))
         assertEquals("Unknown", SizeFormat.format(null))
+    }
+
+    @Test fun fileOperationUsesCommonSystemClock() {
+        val operation = FileOperation(
+            id = "operation-1",
+            type = OperationType.COPY,
+            title = "Copy",
+        )
+        assertTrue(operation.startedAtMillis > 0L)
     }
 }

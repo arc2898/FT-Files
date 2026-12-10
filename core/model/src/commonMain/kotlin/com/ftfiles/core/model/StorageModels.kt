@@ -1,5 +1,8 @@
 package com.ftfiles.core.model
 
+import kotlin.math.roundToLong
+import kotlin.time.Clock
+
 /**
  * Core storage domain models. Pure Kotlin — no Android dependencies, so these
  * types can be unit-tested on the JVM and shared by every module.
@@ -130,7 +133,7 @@ data class FileOperation(
     /** 0f..1f when the total size is known, null while indeterminate. */
     val progress: Float? = null,
     val errorMessage: String? = null,
-    val startedAtMillis: Long = System.currentTimeMillis(),
+    val startedAtMillis: Long = Clock.System.now().toEpochMilliseconds(),
     val finishedAtMillis: Long? = null,
 )
 
@@ -146,8 +149,13 @@ object SizeFormat {
             value /= 1024.0
             unit++
         }
-        return if (value >= 100) "%.0f %s".format(value, units[unit])
-        else "%.1f %s".format(value, units[unit])
+        val displayValue = if (value >= 100.0) {
+            value.roundToLong().toString()
+        } else {
+            val tenths = (value * 10.0).roundToLong()
+            "${tenths / 10}.${tenths % 10}"
+        }
+        return "$displayValue ${units[unit]}"
     }
 
     fun formatToTotal(freeBytes: Long?, totalBytes: Long?): String {
