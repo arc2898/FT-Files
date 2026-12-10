@@ -3,8 +3,15 @@ package com.ftfiles.engines.partitions
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
+import java.util.zip.CRC32
 
 enum class PartitionTableKind { GPT, MBR, GPT_PROTECTIVE_MBR, UNKNOWN }
+
+private fun safeSectorProduct(sectors: Long, sectorSize: Int): Long {
+    if (sectors <= 0L || sectorSize <= 0) return 0L
+    if (sectors > Long.MAX_VALUE / sectorSize.toLong()) return Long.MAX_VALUE
+    return sectors * sectorSize.toLong()
+}
 
 data class PartitionEntry(
     val index: Int,
@@ -17,8 +24,10 @@ data class PartitionEntry(
     val sectorSize: Int,
     val attributes: Long = 0,
 ) {
-    val startByte: Long get() = firstLba * sectorSize
-    val sizeBytes: Long get() = sectorCount * sectorSize
+    /** Saturates rather than wrapping if a corrupt value is constructed by a caller. */
+    val startByte: Long get() = safeSectorProduct(firstLba, sectorSize)
+    /** Saturates rather than wrapping if a corrupt value is constructed by a caller. */
+    val sizeBytes: Long get() = safeSectorProduct(sectorCount, sectorSize)
 }
 
 data class PartitionTableInfo(
@@ -31,19 +40,23 @@ data class PartitionTableInfo(
 /**
  * Defensive GPT/MBR parser over a bounded byte prefix of a disk image.
  *
- * The caller reads only a bounded prefix (the structures live at the start of
- * the disk), so this never loads a whole multi-gigabyte image into memory.
- * Every offset is bounds-checked; corrupt input yields warnings, not crashes.
- * Writing/formatting is deliberately NOT implemented here — see Milestone 4.
+ * GPT header and entry-array CRC32 checks are verified whenever the supplied
+ * prefix contains the complete structures. Truncated arrays are reported as
+ * unverified, not treated as valid. All offsets and byte-size calculations
+ * are overflow-checked; corrupt input yields warnings, never wrapped offsets.
+ * This parser is read-only.
  */
 object PartitionTableParser {
 
     private const val SECTOR_512 = 512
     private const val SECTOR_4096 = 4096
+    private const val GPT_HEADER_MIN_SIZE = 92
+    private const val MAX_GPT_ENTRIES = 1024
+    private const val MAX_GPT_ENTRY_SIZE = 4096
 
     fun parse(prefix: ByteArray): PartitionTableInfo {
         val warnings = mutableListOf<String>()
-        // GPT header ("EFI PART") sits at LBA1: offset 512 (512B sectors) or 4096 (4K sectors).
+        // GPT header ("EFI PART") sits at LBA1: offset 512 or 4096.
         val gptSectorSize = when {
             hasSignature(prefix, SECTOR_512, "EFI PART") -> SECTOR_512
             hasSignature(prefix, SECTOR_4096, "EFI PART") -> SECTOR_4096
@@ -52,7 +65,6 @@ object PartitionTableParser {
         if (gptSectorSize != 0) {
             return parseGpt(prefix, gptSectorSize, warnings)
         }
-        // Protective MBR (first sector) with a 0xEE entry hints at GPT further in.
         if (prefix.size >= SECTOR_512 && mbrSignatureOk(prefix)) {
             val mbr = parseMbr(prefix, SECTOR_512, warnings)
             val protective = mbr.entries.any { it.typeCode.equals("0xEE", ignoreCase = true) }
@@ -73,33 +85,103 @@ object PartitionTableParser {
         val entries = mutableListOf<PartitionEntry>()
         return try {
             val headerOffset = sectorSize
+            if (bytes.size < headerOffset + GPT_HEADER_MIN_SIZE) {
+                throw IllegalArgumentException("GPT header is truncated in the supplied prefix")
+            }
+
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            val headerSize = buffer.getInt(headerOffset + 12).toLong()
+            val headerSize = buffer.getInt(headerOffset + 12)
+            if (headerSize !in GPT_HEADER_MIN_SIZE..sectorSize) {
+                throw IllegalArgumentException("Invalid GPT header size: $headerSize")
+            }
+            if (headerOffset > bytes.size - headerSize) {
+                throw IllegalArgumentException("Complete GPT header is not present in the supplied prefix")
+            }
+
+            val storedHeaderCrc = buffer.getInt(headerOffset + 16).toLong() and 0xFFFFFFFFL
+            val headerForCrc = bytes.copyOfRange(headerOffset, headerOffset + headerSize)
+            headerForCrc.fill(0, 16, 20)
+            val actualHeaderCrc = crc32(headerForCrc, 0, headerForCrc.size)
+            if (actualHeaderCrc != storedHeaderCrc) {
+                warnings += "GPT header CRC32 mismatch (stored 0x${storedHeaderCrc.toString(16)}, calculated 0x${actualHeaderCrc.toString(16)})."
+            }
+
+            val currentLba = buffer.getLong(headerOffset + 24)
+            val firstUsableLba = buffer.getLong(headerOffset + 40)
+            val lastUsableLba = buffer.getLong(headerOffset + 48)
             val entriesLba = buffer.getLong(headerOffset + 72)
-            val numEntries = buffer.getInt(headerOffset + 80).toLong()
-            val entrySize = buffer.getInt(headerOffset + 84).toLong()
-            if (headerSize < 92 || headerSize > sectorSize) warnings += "Unusual GPT header size: $headerSize."
-            if (numEntries <= 0 || numEntries > 1024) warnings += "Unusual GPT entry count: $numEntries."
-            if (entrySize < 128 || entrySize > 4096) warnings += "Unusual GPT entry size: $entrySize."
-            val start = entriesLba * sectorSize
-            val count = numEntries.coerceIn(0, 1024)
-            val stride = entrySize.coerceIn(128L, 4096L)
-            for (i in 0 until count.toInt()) {
-                val offset = start + i * stride
-                if (offset < 0 || offset + 128 > bytes.size) {
+            val numEntries = buffer.getInt(headerOffset + 80)
+            val entrySize = buffer.getInt(headerOffset + 84)
+            val storedArrayCrc = buffer.getInt(headerOffset + 88).toLong() and 0xFFFFFFFFL
+
+            if (currentLba != 1L) warnings += "GPT header current-LBA is $currentLba; expected primary header at LBA 1."
+            if (firstUsableLba < 0 || lastUsableLba < firstUsableLba) {
+                throw IllegalArgumentException("Invalid GPT usable-LBA range")
+            }
+            if (numEntries !in 1..MAX_GPT_ENTRIES) {
+                throw IllegalArgumentException("Invalid GPT partition-entry count: $numEntries")
+            }
+            if (entrySize !in 128..MAX_GPT_ENTRY_SIZE || entrySize % 8 != 0) {
+                throw IllegalArgumentException("Invalid GPT partition-entry size: $entrySize")
+            }
+            if (entriesLba < 2L) throw IllegalArgumentException("Invalid GPT partition-entry-array LBA: $entriesLba")
+
+            val tableBytes = Math.multiplyExact(numEntries.toLong(), entrySize.toLong())
+            val tableStart = Math.multiplyExact(entriesLba, sectorSize.toLong())
+            val tableEnd = Math.addExact(tableStart, tableBytes)
+            if (tableStart < 0L) throw IllegalArgumentException("GPT partition-entry-array offset overflowed")
+
+            val tableFullyPresent = tableEnd <= bytes.size.toLong()
+            if (tableFullyPresent) {
+                val actualArrayCrc = crc32(bytes, tableStart.toInt(), tableBytes.toInt())
+                if (actualArrayCrc != storedArrayCrc) {
+                    warnings += "GPT partition-entry-array CRC32 mismatch (stored 0x${storedArrayCrc.toString(16)}, calculated 0x${actualArrayCrc.toString(16)})."
+                }
+            } else {
+                warnings += "GPT partition-entry array is truncated in the supplied prefix; its CRC32 could not be verified."
+            }
+
+            val availableBytes = (bytes.size.toLong() - tableStart).coerceAtLeast(0L)
+            val availableEntries = (availableBytes / entrySize.toLong())
+                .coerceAtMost(numEntries.toLong())
+                .toInt()
+            if (availableEntries < numEntries) {
+                warnings += "Only $availableEntries of $numEntries GPT entries fit in the supplied prefix."
+            }
+
+            for (i in 0 until availableEntries) {
+                val relativeOffset = Math.multiplyExact(i.toLong(), entrySize.toLong())
+                val offset = Math.addExact(tableStart, relativeOffset)
+                if (offset < 0 || offset > bytes.size.toLong() - entrySize.toLong()) {
                     warnings += "GPT entry ${i + 1} is outside the supplied prefix; remaining entries not read."
                     break
                 }
                 val base = offset.toInt()
                 val typeGuidBytes = bytes.copyOfRange(base, base + 16)
-                if (typeGuidBytes.all { it == 0.toByte() }) continue // unused entry slot
+                if (typeGuidBytes.all { it == 0.toByte() }) continue
                 val typeGuid = guidToString(typeGuidBytes)
                 val firstLba = buffer.getLong(base + 32)
                 val lastLba = buffer.getLong(base + 40)
                 val attrs = buffer.getLong(base + 48)
                 val name = readUtf16LeName(bytes, base + 56, 36)
-                val sectorCount = if (lastLba >= firstLba) lastLba - firstLba + 1 else 0
-                if (sectorCount == 0L) warnings += "GPT entry ${i + 1} has an invalid LBA range."
+
+                if (firstLba < firstUsableLba || lastLba < firstLba || lastLba > lastUsableLba) {
+                    warnings += "GPT entry ${i + 1} has an invalid LBA range."
+                    continue
+                }
+                val difference = lastLba - firstLba
+                if (difference == Long.MAX_VALUE) {
+                    warnings += "GPT entry ${i + 1} sector count overflows."
+                    continue
+                }
+                val sectorCount = difference + 1L
+                if (firstLba > Long.MAX_VALUE / sectorSize.toLong() ||
+                    sectorCount > Long.MAX_VALUE / sectorSize.toLong()
+                ) {
+                    warnings += "GPT entry ${i + 1} byte offset or size overflows."
+                    continue
+                }
+
                 entries += PartitionEntry(
                     index = i + 1,
                     label = name.ifBlank { null },
@@ -117,6 +199,12 @@ object PartitionTableParser {
             PartitionTableInfo(PartitionTableKind.GPT, sectorSize, entries, warnings)
         }
     }
+
+    private fun crc32(bytes: ByteArray, offset: Int, length: Int): Long =
+        CRC32().run {
+            update(bytes, offset, length)
+            value
+        }
 
     private fun parseMbr(
         bytes: ByteArray,
@@ -151,7 +239,7 @@ object PartitionTableParser {
     }
 
     private fun hasSignature(bytes: ByteArray, offset: Int, signature: String): Boolean {
-        if (offset + signature.length > bytes.size) return false
+        if (offset > bytes.size - signature.length) return false
         for (i in signature.indices) {
             if (bytes[offset + i] != signature[i].code.toByte()) return false
         }
@@ -161,10 +249,7 @@ object PartitionTableParser {
     private fun mbrSignatureOk(bytes: ByteArray): Boolean =
         bytes.size >= 512 && bytes[510] == 0x55.toByte() && bytes[511] == 0xAA.toByte()
 
-    /**
-     * GPT GUIDs are stored mixed-endian: the first three fields are
-     * little-endian, the final eight bytes are stored as-is (big-endian).
-     */
+    /** GPT GUIDs are mixed-endian: the first three fields are little-endian. */
     private fun guidToString(bytes16: ByteArray): String {
         require(bytes16.size == 16)
         val le = ByteBuffer.wrap(bytes16).order(ByteOrder.LITTLE_ENDIAN)
@@ -180,7 +265,7 @@ object PartitionTableParser {
         val chars = ArrayList<Char>()
         for (i in 0 until maxChars) {
             val pos = offset + i * 2
-            if (pos + 1 >= bytes.size) break
+            if (pos > bytes.size - 2) break
             val codeUnit = (bytes[pos].toInt() and 0xFF) or ((bytes[pos + 1].toInt() and 0xFF) shl 8)
             if (codeUnit == 0) break
             chars += codeUnit.toChar()
@@ -220,15 +305,10 @@ object PartitionTableParser {
         else -> "Partition type 0x%02X".format(type)
     }
 
-    /**
-     * Conservative filesystem signature sniffing over a partition's first bytes.
-     * Returns a human label only when a magic string matches; otherwise null.
-     * (Full ext/Btrfs superblock interpretation is a later native milestone —
-     * this never claims more than the signature proves.)
-     */
+    /** Conservative filesystem signature sniffing; only reports recognised magic values. */
     fun detectFilesystemSignature(prefix: ByteArray): String? {
         fun asciiAt(offset: Int, length: Int): String? {
-            if (offset + length > prefix.size) return null
+            if (offset > prefix.size - length) return null
             val sb = StringBuilder()
             for (i in 0 until length) {
                 val b = prefix[offset + i].toInt() and 0xFF
@@ -237,24 +317,17 @@ object PartitionTableParser {
             }
             return sb.toString()
         }
-        // exFAT: "EXFAT   " at offset 3 of the boot sector.
         if (asciiAt(3, 8) == "EXFAT   ") return "exFAT (boot sector signature)"
-        // NTFS: "NTFS    " at offset 3.
         if (asciiAt(3, 8) == "NTFS    ") return "NTFS (OEM signature)"
-        // FAT: jump instruction + "FAT12"/"FAT16"/"FAT32" labels.
         val fatLabel32 = asciiAt(82, 8)
         val fatLabel16 = asciiAt(54, 8)
         if (fatLabel32?.startsWith("FAT32") == true) return "FAT32 (boot sector signature)"
         if (fatLabel16?.startsWith("FAT") == true) return fatLabel16.trim() + " (boot sector signature)"
-        // ext2/3/4 superblock magic 0xEF53 at 1024+56 = 1080, little-endian.
         if (prefix.size >= 1082) {
             val magic = (prefix[1080].toInt() and 0xFF) or ((prefix[1081].toInt() and 0xFF) shl 8)
             if (magic == 0xEF53) return "ext family (superblock magic 0xEF53)"
         }
-        // Btrfs: "_BHRfS_M" at offset 0x40 (64) of the device.
         if (asciiAt(0x40, 8) == "_BHRfS_M") return "Btrfs (superblock signature)"
-        // Linux swap: "SWAPSPACE2"/"SWAP-SPACE" in the last 10 bytes of a page;
-        // only a 4K prefix is typically supplied, so check the trail of the prefix.
         if (prefix.size >= 4096) {
             val trail = asciiAt(4086, 10)
             if (trail == "SWAPSPACE2" || trail == "SWAP-SPACE") return "Linux swap (signature)"
