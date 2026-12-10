@@ -39,6 +39,11 @@ class VaultWrongPasswordException : Exception("Incorrect vault password")
 
 class VaultManager(private val context: Context) {
 
+    private companion object {
+        const val MIN_KDF_ITERATIONS = 100_000
+        const val MAX_KDF_ITERATIONS = 1_000_000
+    }
+
     private val storeDir: File get() = File(context.filesDir, "vault_store")
     private val blobsDir: File get() = File(storeDir, "blobs")
     private val metaFile: File get() = File(storeDir, "meta.json")
@@ -66,18 +71,40 @@ class VaultManager(private val context: Context) {
 
     suspend fun create(password: CharArray): List<VaultEntry> = withContext(Dispatchers.IO) {
         check(!vaultExists) { "A vault already exists" }
+        check(!isUnlocked) { "Vault is already unlocked" }
         require(password.size >= 8) { "Password must be at least 8 characters" }
-        storeDir.mkdirs()
-        blobsDir.mkdirs()
+        check(
+            !storeDir.exists() || (storeDir.isDirectory && storeDir.listFiles().isNullOrEmpty()),
+        ) { "Incomplete vault data already exists. Preserve or remove the existing vault_store directory before creating a new vault." }
+        check(storeDir.exists() || storeDir.mkdirs()) { "Cannot create the vault directory" }
+        check(blobsDir.exists() || blobsDir.mkdirs()) { "Cannot create the vault blob directory" }
+
         val newSalt = VaultCrypto.randomBytes(VaultCrypto.SALT_BYTES)
-        iterations = VaultCrypto.ITERATIONS
+        val newIterations = VaultCrypto.ITERATIONS
+        val key = VaultCrypto.deriveKey(password, newSalt, newIterations)
+        iterations = newIterations
         salt = newSalt
-        val key = VaultCrypto.deriveKey(password, newSalt, iterations)
         unlockedKey = key
         entries = emptyList()
-        writeMeta()
-        writeManifestLocked()
-        entries
+        try {
+            writeMeta()
+            writeManifestLocked(emptyList())
+            entries
+        } catch (failure: Exception) {
+            VaultCrypto.wipe(key)
+            unlockedKey = null
+            salt = null
+            entries = emptyList()
+            try {
+                manifestFile.delete()
+                metaFile.delete()
+                blobsDir.deleteRecursively()
+                storeDir.delete()
+            } catch (cleanupFailure: Exception) {
+                failure.addSuppressed(cleanupFailure)
+            }
+            throw failure
+        }
     }
 
     suspend fun unlock(password: CharArray): List<VaultEntry> = withContext(Dispatchers.IO) {
@@ -162,9 +189,17 @@ class VaultManager(private val context: Context) {
                     stagedOutput.fd.sync()
                 }
             }
+            key.ensureUsable()
             FileInputStream(stagedPlaintext).use { verifiedInput ->
-                verifiedInput.copyTo(output, bufferSize = 64 * 1024)
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    key.ensureUsable()
+                    val count = verifiedInput.read(buffer)
+                    if (count < 0) break
+                    if (count > 0) output.write(buffer, 0, count)
+                }
             }
+            key.ensureUsable()
             output.flush()
         } finally {
             // Best-effort removal of the private plaintext staging file.
@@ -199,9 +234,20 @@ class VaultManager(private val context: Context) {
 
     private fun readMeta() {
         val meta = JSONObject(metaFile.readText())
-        iterations = meta.optInt("iterations", VaultCrypto.ITERATIONS)
+        require(meta.optInt("version", -1) == 1) { "Unsupported or corrupt vault metadata version." }
+        require(meta.optString("kdf") == VaultCrypto.KDF_ALGORITHM) { "Unsupported vault key-derivation algorithm." }
+
+        val storedIterations = meta.optInt("iterations", -1)
+        require(storedIterations in MIN_KDF_ITERATIONS..MAX_KDF_ITERATIONS) {
+            "Vault metadata contains an unsafe PBKDF2 iteration count."
+        }
         val saltB64 = meta.optString("saltBase64", "")
-        salt = if (saltB64.isEmpty()) null else android.util.Base64.decode(saltB64, android.util.Base64.NO_WRAP)
+        require(saltB64.isNotBlank()) { "Vault metadata is missing its salt." }
+        val decodedSalt = android.util.Base64.decode(saltB64, android.util.Base64.NO_WRAP)
+        require(decodedSalt.size == VaultCrypto.SALT_BYTES) { "Vault metadata contains an invalid salt." }
+
+        iterations = storedIterations
+        salt = decodedSalt
     }
 
     private fun writeManifestLocked(manifestEntries: List<VaultEntry> = entries) {

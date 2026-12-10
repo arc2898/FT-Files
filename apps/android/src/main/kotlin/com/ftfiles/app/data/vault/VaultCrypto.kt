@@ -32,7 +32,12 @@ class VaultKey internal constructor(keyBytes: ByteArray) {
     @Synchronized
     internal fun toSecretKeySpec(): SecretKeySpec {
         check(!wiped) { "Vault key has been wiped" }
-        return SecretKeySpec(material.copyOf(), "AES")
+        val temporary = material.copyOf()
+        return try {
+            SecretKeySpec(temporary, "AES")
+        } finally {
+            Arrays.fill(temporary, 0)
+        }
     }
 
     @Synchronized
@@ -97,17 +102,23 @@ object VaultCrypto {
 
     /** Encrypts [plaintext] → IV(12) ‖ ciphertext+tag. For the small manifest only. */
     fun encryptBytes(key: VaultKey, plaintext: ByteArray, aad: ByteArray): ByteArray {
+        key.ensureUsable()
         val iv = randomBytes(IV_BYTES)
         val cipher = encryptionCipher(key, iv, aad)
-        return iv + cipher.doFinal(plaintext)
+        val encrypted = cipher.doFinal(plaintext)
+        key.ensureUsable()
+        return iv + encrypted
     }
 
     /** Decrypts IV(12) ‖ ciphertext+tag. Throws [AEADBadTagException] on wrong key/tamper. */
     fun decryptBytes(key: VaultKey, blob: ByteArray, aad: ByteArray): ByteArray {
         require(blob.size > IV_BYTES) { "Vault blob too short" }
+        key.ensureUsable()
         val iv = blob.copyOfRange(0, IV_BYTES)
         val cipher = decryptionCipher(key, iv, aad)
-        return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
+        val plaintext = cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
+        key.ensureUsable()
+        return plaintext
     }
 
     /** Streaming encrypt: writes IV first, then ciphertext. Returns bytes written (ciphertext side). */
