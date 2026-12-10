@@ -150,7 +150,7 @@ Captured on the Android 37 emulator and a physical device during verification (`
 | Framework | Jetpack Compose |
 | Architecture | Modular (app + core + engines) |
 | Storage | DataStore + app-private files |
-| Build System | Gradle 9.6 / AGP 9.5 |
+| Build System | Gradle 9.6 / AGP 9.4.1 / Kotlin 2.5.0 |
 | Testing | JUnit (20+ tests) |
 | Primary Platform | Android (API 24+) |
 

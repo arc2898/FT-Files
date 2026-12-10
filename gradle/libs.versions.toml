@@ -1,11 +1,11 @@
 # FT-Files version catalog — every version pinned, no dynamic versions.
 # Researched 2026-12-08 against developer.android.com (see docs/decisions/ADR-0001):
-#   AGP 9.5.3 (Android Studio Rabbit 2) · Gradle 9.6.0 · Kotlin 2.4.10 · Compose BOM 2026.11.01
+#   AGP 9.4.1 · Gradle 9.6.0 · Kotlin 2.5.0 · Compose Multiplatform 1.13.0 · Compose BOM 2026.12.00
 [versions]
-agp = "9.5.3"
-kotlin = "2.4.10"
-composeBom = "2026.11.01"
-composeMultiplatform = "1.12.2"
+agp = "9.4.1"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
+composeMultiplatform = "1.13.0"
 activityCompose = "1.13.0"
 lifecycle = "2.11.1"
 navigationCompose = "2.10.2"

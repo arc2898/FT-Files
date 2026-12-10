@@ -1,15 +1,15 @@
 # Library compatibility & licence inventory
 
-Researched 2026-12-08. All versions pinned in `gradle/libs.versions.toml`
+Researched 2026-12-10. All versions pinned in `gradle/libs.versions.toml`
 (verified against live Maven metadata where noted).
 
 ## Shipped dependencies
 
 | Library | Version | Licence | Used for |
 |---|---|---|---|
-| Android Gradle Plugin | 9.5.3 | Apache-2.0 | Build |
-| Kotlin / Compose Compiler plugin | 2.4.10 | Apache-2.0 | Language (AGP built-in Kotlin aligns via compose plugin) |
-| Compose BOM (UI, Material3 1.5, Foundation) | 2026.11.01 | Apache-2.0 | UI |
+| Android Gradle Plugin | 9.4.1 | Apache-2.0 | Build |
+| Kotlin / Compose Compiler plugin | 2.5.0 | Apache-2.0 | Language (AGP built-in Kotlin aligns via compose plugin) |
+| Compose BOM (UI 1.13.1, Material3 1.5.0, Foundation) | 2026.12.00 | Apache-2.0 | UI |
 | activity-compose | 1.13.0 | Apache-2.0 | Activity Compose host |
 | lifecycle (viewmodel/runtime compose/ktx) | 2.11.1 | Apache-2.0 | ViewModels, lifecycle-aware collection |
 | navigation-compose | 2.10.2 | Apache-2.0 | Navigation graph |

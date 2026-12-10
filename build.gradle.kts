@@ -1,5 +1,5 @@
 // FT-Files — root build file.
-// AGP 9.5 provides built-in Kotlin support: the `org.jetbrains.kotlin.android`
+// AGP 9 provides built-in Kotlin support: the `org.jetbrains.kotlin.android`
 // plugin must NOT be applied. The Compose Compiler plugin below aligns the
 // Kotlin Gradle Plugin version (see docs/decisions/ADR-0001).
 plugins {
