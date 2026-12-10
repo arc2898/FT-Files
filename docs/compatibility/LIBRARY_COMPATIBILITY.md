@@ -18,6 +18,7 @@ Researched 2026-12-08. All versions pinned in `gradle/libs.versions.toml`
 | kotlinx-coroutines-android | 1.11.0 | Apache-2.0 | Dispatchers, flows |
 | JUnit 4 | 4.13.2 | EPL-1.0 / EDL-1.0 | Unit tests |
 | androidx.test.ext:junit | 1.3.0 | Apache-2.0 | Instrumented tests (declared) |
+| Shizuku API + provider | 13.1.5 | MIT | Optional privileged Android storage bridge |
 
 ## Researched, not (yet) shipped
 
