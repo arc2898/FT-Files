@@ -83,7 +83,7 @@ object OfficeParser {
     internal fun readEntries(
         input: InputStream,
         maxEntryBytes: Int = MAX_ENTRY_BYTES,
-        maxTotalBytes: Long = MAX_TOTAL_BYTES,
+        maxTotalBytes: Long = MAX_TOTAL_BYTES.toLong(),
         maxEntries: Int = MAX_ARCHIVE_ENTRIES,
     ): Map<String, ByteArray> {
         require(maxEntryBytes > 0 && maxTotalBytes > 0L && maxEntries > 0) {
