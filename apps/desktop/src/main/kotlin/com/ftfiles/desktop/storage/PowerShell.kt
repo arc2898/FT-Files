@@ -58,7 +58,7 @@ object PowerShell {
         require(timeoutSeconds > 0) { "Process timeout must be positive" }
         val outputFile = File.createTempFile("ftfiles-powershell-", ".out")
         var process: Process? = null
-        try {
+        return try {
             val startedProcess = ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(outputFile)
