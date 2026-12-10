@@ -1,5 +1,7 @@
 package com.ftfiles.app.data.plugins
 
+import java.util.concurrent.CancellationException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,4 +41,15 @@ class PluginRepositoryValidationTest {
         assertFalse(isValidPluginSha256("g".repeat(64)))
         assertFalse(isValidPluginSha256("a".repeat(65)))
     }
+
+    @Test
+    fun pluginOperationsRethrowCoroutineCancellation() {
+        try {
+            runPluginOperation<Int> { throw CancellationException("cancelled") }
+            throw AssertionError("CancellationException should be rethrown")
+        } catch (expected: CancellationException) {
+            assertEquals("cancelled", expected.message)
+        }
+    }
+
 }

@@ -13,7 +13,10 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -44,6 +47,13 @@ internal fun isValidPluginSha256(value: String): Boolean =
 private val PLUGIN_ID_PATTERN = Regex("[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?")
 private val SHA256_PATTERN = Regex("[0-9a-fA-F]{64}")
 
+internal inline fun <T> runPluginOperation(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    Result.failure(failure)
+}
 
 data class RemotePlugin(
     val id: String,
@@ -74,15 +84,18 @@ class PluginRepository(private val context: Context) {
 
     suspend fun fetchIndex(configuredUrl: String): Result<List<RemotePlugin>> = withContext(Dispatchers.IO) {
         val url = indexUrl(configuredUrl)
-        runCatching {
+        val coroutineContext = currentCoroutineContext()
+        runPluginOperation {
+            coroutineContext.ensureActive()
             requireHttps(url)
-            val text = httpGetText(url, PluginDefaults.MAX_INDEX_BYTES)
+            val text = httpGetText(url, PluginDefaults.MAX_INDEX_BYTES) { coroutineContext.ensureActive() }
             val root = JSONObject(text)
             val arr = root.optJSONArray("plugins")
-                ?: return@runCatching emptyList<RemotePlugin>()
+                ?: return@runPluginOperation emptyList<RemotePlugin>()
             val results = mutableListOf<RemotePlugin>()
             val seenIds = mutableSetOf<String>()
             for (i in 0 until arr.length()) {
+                coroutineContext.ensureActive()
                 val entry = arr.optJSONObject(i) ?: continue
                 val id = entry.optString("id")
                 val downloadUrl = entry.optString("url")
@@ -111,7 +124,9 @@ class PluginRepository(private val context: Context) {
     }
 
     suspend fun install(remote: RemotePlugin): Result<InstalledPlugin> = withContext(Dispatchers.IO) {
-        runCatching {
+        val coroutineContext = currentCoroutineContext()
+        runPluginOperation {
+            coroutineContext.ensureActive()
             requireValidRemotePlugin(remote)
             requireHttps(remote.downloadUrl)
 
@@ -121,20 +136,25 @@ class PluginRepository(private val context: Context) {
             val destDir = File(root, remote.id)
 
             try {
-                downloadToFile(remote.downloadUrl, stagingDownload, PluginDefaults.MAX_PACK_BYTES)
+                downloadToFile(remote.downloadUrl, stagingDownload, PluginDefaults.MAX_PACK_BYTES) {
+                    coroutineContext.ensureActive()
+                }
+                coroutineContext.ensureActive()
                 require(stagingDownload.length() == remote.sizeBytes) {
                     "Downloaded size does not match the plugin index for ${remote.id}."
                 }
-                val actualSha = sha256File(stagingDownload)
+                val actualSha = sha256File(stagingDownload) { coroutineContext.ensureActive() }
                 require(actualSha.equals(remote.sha256, ignoreCase = true)) {
                     "Checksum mismatch for ${remote.id} — refusing to install (possible tampering or wrong index)."
                 }
 
                 stagingDir.deleteRecursively()
                 check(stagingDir.mkdirs()) { "Could not create plugin staging directory" }
+                coroutineContext.ensureActive()
                 stagingDownload.inputStream().use { input ->
                     ZipArchiveEngine.extractToDirectory(input, stagingDir)
                 }
+                coroutineContext.ensureActive()
 
                 val stagedManifest = parseManifest(stagingDir)
                 require(stagedManifest.optString("id") == remote.id) {
@@ -260,9 +280,14 @@ class PluginRepository(private val context: Context) {
         ) { "Only credential-free HTTPS URLs are accepted" }
     }
 
-    private fun openHttpsConnection(rawUrl: String, acceptJson: Boolean = false): HttpURLConnection {
+    private fun openHttpsConnection(
+        rawUrl: String,
+        acceptJson: Boolean = false,
+        checkActive: () -> Unit = {},
+    ): HttpURLConnection {
         var currentUrl = URL(rawUrl)
         repeat(MAX_HTTP_REDIRECTS + 1) {
+            checkActive()
             requireHttps(currentUrl.toExternalForm())
             val connection = (currentUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
@@ -290,8 +315,12 @@ class PluginRepository(private val context: Context) {
         throw IllegalArgumentException("Plugin server exceeded the redirect limit")
     }
 
-    private fun httpGetText(url: String, maxBytes: Long): String {
-        val connection = openHttpsConnection(url, acceptJson = true)
+    private fun httpGetText(
+        url: String,
+        maxBytes: Long,
+        checkActive: () -> Unit,
+    ): String {
+        val connection = openHttpsConnection(url, acceptJson = true, checkActive = checkActive)
         try {
             val code = connection.responseCode
             require(code in 200..299) { "Plugin index request failed (HTTP $code)" }
@@ -301,6 +330,7 @@ class PluginRepository(private val context: Context) {
                 var total = 0L
                 var read: Int
                 while (input.read(buffer).also { read = it } != -1) {
+                    checkActive()
                     total += read
                     require(total <= maxBytes) { "Plugin index is unexpectedly large" }
                     out.write(buffer, 0, read)
@@ -313,8 +343,13 @@ class PluginRepository(private val context: Context) {
         }
     }
 
-    private fun downloadToFile(url: String, dest: File, maxBytes: Long) {
-        val connection = openHttpsConnection(url)
+    private fun downloadToFile(
+        url: String,
+        dest: File,
+        maxBytes: Long,
+        checkActive: () -> Unit,
+    ) {
+        val connection = openHttpsConnection(url, checkActive = checkActive)
         try {
             val code = connection.responseCode
             require(code in 200..299) { "Pack download failed (HTTP $code)" }
@@ -324,6 +359,7 @@ class PluginRepository(private val context: Context) {
                     var total = 0L
                     var read: Int
                     while (input.read(buffer).also { read = it } != -1) {
+                        checkActive()
                         total += read
                         require(total <= maxBytes) { "Pack exceeds the ${maxBytes / (1024 * 1024)} MiB safety limit" }
                         out.write(buffer, 0, read)
@@ -340,12 +376,13 @@ class PluginRepository(private val context: Context) {
         const val MAX_METADATA_TEXT_LENGTH = 512
     }
 
-    private fun sha256File(file: File): String {
+    private fun sha256File(file: File, checkActive: () -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
             var read: Int
             while (input.read(buffer).also { read = it } != -1) {
+                checkActive()
                 digest.update(buffer, 0, read)
             }
         }
