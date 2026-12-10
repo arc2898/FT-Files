@@ -399,7 +399,7 @@ class ExplorerViewModel(private val graph: AppGraph) : ViewModel() {
             val input = sourceProvider.openRead(entry.locator).valueOrNull()
                 ?: throw IllegalStateException("Cannot read ${entry.name}")
             input.use { stream ->
-                graph.vaultManager.importFile(entry.name, entry.mimeType, stream, entry.sizeBytes ?: 0L)
+                graph.vaultManager.importFile(entry.name, entry.mimeType, stream)
             }
         }
     }
