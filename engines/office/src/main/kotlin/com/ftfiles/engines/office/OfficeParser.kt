@@ -15,18 +15,18 @@ data class WordDocumentData(val blocks: List<OfficeTextBlock>, val truncated: Bo
 
 data class SheetData(val name: String, val rows: List<List<String>>, val truncated: Boolean = false)
 
-data class SpreadsheetData(val sheets: List<SheetData>)
+data class SpreadsheetData(val sheets: List<SheetData>, val truncated: Boolean = false)
 
 data class SlideData(val index: Int, val texts: List<String>)
 
-data class PresentationData(val slides: List<SlideData>)
+data class PresentationData(val slides: List<SlideData>, val truncated: Boolean = false)
 
 sealed interface OfficeContent {
     val kind: OfficeKind
     data class Word(val doc: WordDocumentData) : OfficeContent { override val kind = OfficeKind.WORD }
     data class Sheet(val doc: SpreadsheetData) : OfficeContent { override val kind = OfficeKind.SPREADSHEET }
     data class Slides(val doc: PresentationData) : OfficeContent { override val kind = OfficeKind.PRESENTATION }
-    data class Text(val blocks: List<OfficeTextBlock>) : OfficeContent { override val kind = OfficeKind.TEXT }
+    data class Text(val blocks: List<OfficeTextBlock>, val truncated: Boolean = false) : OfficeContent { override val kind = OfficeKind.TEXT }
 }
 
 class UnsupportedOfficeException(message: String) : Exception(message)
@@ -45,6 +45,14 @@ object OfficeParser {
 
     private const val MAX_ENTRY_BYTES = 8 * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 64 * 1024 * 1024
+    private const val MAX_ARCHIVE_ENTRIES = 10_000
+    private const val MAX_SHARED_STRINGS = 20_000
+    private const val MAX_SHARED_STRING_CHARS = 32_768
+    private const val MAX_TOTAL_SHARED_STRING_CHARS = 2 * 1024 * 1024
+    private const val MAX_RELATIONSHIPS = 20_000
+    private const val MAX_TEXT_BLOCKS = 2_000
+    private const val MAX_PRESENTATION_SLIDES = 200
+    private const val MAX_CELL_TEXT_CHARS = 32_768
     private const val MAX_SHEET_ROWS = 500
     private const val MAX_SHEET_COLS = 26
     private const val REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -67,20 +75,43 @@ object OfficeParser {
         }
     }
 
-    private fun readEntries(input: InputStream): Map<String, ByteArray> {
-        val result = mutableMapOf<String, ByteArray>()
+    /**
+     * Reads only bounded Office package parts. The limits are injectable for
+     * JVM tests; production uses the fixed defaults above. Oversized entries
+     * are rejected immediately rather than drained without a byte limit.
+     */
+    internal fun readEntries(
+        input: InputStream,
+        maxEntryBytes: Int = MAX_ENTRY_BYTES,
+        maxTotalBytes: Long = MAX_TOTAL_BYTES,
+        maxEntries: Int = MAX_ARCHIVE_ENTRIES,
+    ): Map<String, ByteArray> {
+        require(maxEntryBytes > 0 && maxTotalBytes > 0L && maxEntries > 0) {
+            "Office package limits must be positive."
+        }
+        val result = linkedMapOf<String, ByteArray>()
         var total = 0L
+        var entryCount = 0
         ZipInputStream(input).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
             while (entry != null) {
-                if (!entry.isDirectory && total <= MAX_TOTAL_BYTES) {
-                    val bytes = zip.readBytesCapped(MAX_ENTRY_BYTES)
-                    if (bytes != null) {
-                        total += bytes.size
-                        result[entry.name] = bytes
+                entryCount++
+                if (entryCount > maxEntries) {
+                    throw UnsupportedOfficeException("Office package exceeds $maxEntries ZIP entries.")
+                }
+                if (result.containsKey(entry.name)) {
+                    throw UnsupportedOfficeException("Office package contains a duplicate ZIP entry: ${entry.name}")
+                }
+                if (entry.isDirectory) {
+                    if (zip.read() >= 0) {
+                        throw UnsupportedOfficeException("Office package directory entry contains file data: ${entry.name}")
                     }
                 } else {
-                    zip.skipEntryFully()
+                    val remaining = (maxTotalBytes - total).coerceAtLeast(0L)
+                    val allowedBytes = minOf(maxEntryBytes.toLong(), remaining).toInt()
+                    val bytes = zip.readBytesCapped(allowedBytes, entry.name)
+                    total += bytes.size.toLong()
+                    result[entry.name] = bytes
                 }
                 entry = zip.nextEntry
             }
@@ -88,38 +119,30 @@ object OfficeParser {
         return result
     }
 
-    private fun ZipInputStream.readBytesCapped(max: Int): ByteArray? {
-        val out = java.io.ByteArrayOutputStream()
+    private fun ZipInputStream.readBytesCapped(maxBytes: Int, entryName: String): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
         val buffer = ByteArray(8192)
         var total = 0
-        var overflow = false
         while (true) {
             val read = read(buffer)
-            if (read == -1) break
-            total += read
-            if (total > max) {
-                overflow = true
-                break
+            if (read < 0) break
+            if (read == 0) continue
+            if (read > maxBytes - total) {
+                throw UnsupportedOfficeException(
+                    "Office package entry exceeds the configured expanded-size limit: $entryName",
+                )
             }
+            total += read
             out.write(buffer, 0, read)
         }
-        if (overflow) {
-            val drain = ByteArray(8192)
-            while (read(drain) != -1) { /* discard */ }
-            return null
-        }
         return out.toByteArray()
-    }
-
-    private fun ZipInputStream.skipEntryFully() {
-        val buffer = ByteArray(8192)
-        while (read(buffer) != -1) { /* discard */ }
     }
 
     private fun newParser(bytes: ByteArray): XmlPullParser {
         val factory = XmlPullParserFactory.newInstance()
         factory.isNamespaceAware = true
         val parser = factory.newPullParser()
+        runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
         parser.setInput(ByteArrayInputStream(bytes), null)
         return parser
     }
@@ -155,7 +178,17 @@ object OfficeParser {
                         "t" -> {
                             // nextText() leaves the parser on the END_TAG; loop bottom advances past it.
                             val text = parser.nextText()
-                            if (inCell) cellText.append(text) else if (inParagraph) paragraphText.append(text)
+                            if (inCell) {
+                                cellText.append(text)
+                                if (cellText.length > MAX_CELL_TEXT_CHARS) {
+                                    throw UnsupportedOfficeException("Word table cell exceeds the text-size limit.")
+                                }
+                            } else if (inParagraph) {
+                                paragraphText.append(text)
+                                if (paragraphText.length > MAX_CELL_TEXT_CHARS) {
+                                    throw UnsupportedOfficeException("Word paragraph exceeds the text-size limit.")
+                                }
+                            }
                         }
                         "tr" -> tableRowCells = mutableListOf()
                         "tc" -> {
@@ -177,23 +210,34 @@ object OfficeParser {
                                     paragraphStyle.contains("Heading3") -> 3
                                     else -> 0
                                 }
-                                blocks += OfficeTextBlock(text, heading)
-                                inParagraph = false
-                                if (blocks.size >= 2000) {
+                                if (blocks.size >= MAX_TEXT_BLOCKS) {
                                     truncated = true
                                     return WordDocumentData(blocks, truncated)
                                 }
+                                blocks += OfficeTextBlock(text, heading)
+                                inParagraph = false
                             }
                         }
                         "tc" -> {
-                            tableRowCells?.add(normalize(cellText.toString()))
+                            val cells = tableRowCells
+                            if (cells != null && cells.size < MAX_SHEET_COLS) {
+                                cells.add(normalize(cellText.toString()))
+                            } else if (cells != null) {
+                                throw UnsupportedOfficeException("Word table exceeds $MAX_SHEET_COLS columns.")
+                            }
                             inCell = false
                         }
                         "tr" -> {
                             val row = tableRowCells
                             if (row != null) {
                                 val line = row.joinToString("  |  ")
-                                if (line.isNotBlank()) blocks += OfficeTextBlock(line)
+                                if (line.isNotBlank()) {
+                                    if (blocks.size >= MAX_TEXT_BLOCKS) {
+                                        truncated = true
+                                        return WordDocumentData(blocks, truncated)
+                                    }
+                                    blocks += OfficeTextBlock(line)
+                                }
                             }
                             tableRowCells = null
                         }
@@ -207,6 +251,7 @@ object OfficeParser {
 
     fun parseSpreadsheet(entries: Map<String, ByteArray>): SpreadsheetData {
         val sharedStrings = mutableListOf<String>()
+        var totalSharedStringChars = 0
         entries["xl/sharedStrings.xml"]?.let { bytes ->
             val parser = newParser(bytes)
             var inSi = false
@@ -215,12 +260,25 @@ object OfficeParser {
             while (event != XmlPullParser.END_DOCUMENT) {
                 when {
                     event == XmlPullParser.START_TAG && parser.name == "si" -> {
+                        if (sharedStrings.size >= MAX_SHARED_STRINGS) {
+                            throw UnsupportedOfficeException("Spreadsheet exceeds $MAX_SHARED_STRINGS shared strings.")
+                        }
                         inSi = true
                         current.setLength(0)
                     }
-                    event == XmlPullParser.START_TAG && parser.name == "t" && inSi -> current.append(parser.nextText())
+                    event == XmlPullParser.START_TAG && parser.name == "t" && inSi -> {
+                        current.append(parser.nextText())
+                        if (current.length > MAX_SHARED_STRING_CHARS) {
+                            throw UnsupportedOfficeException("Spreadsheet shared string exceeds the text-size limit.")
+                        }
+                    }
                     event == XmlPullParser.END_TAG && parser.name == "si" -> {
-                        sharedStrings += normalize(current.toString())
+                        val normalized = normalize(current.toString())
+                        if (normalized.length > MAX_TOTAL_SHARED_STRING_CHARS - totalSharedStringChars) {
+                            throw UnsupportedOfficeException("Spreadsheet exceeds the shared-string text budget.")
+                        }
+                        totalSharedStringChars += normalized.length
+                        sharedStrings += normalized
                         inSi = false
                     }
                 }
@@ -236,24 +294,35 @@ object OfficeParser {
                 if (event == XmlPullParser.START_TAG && parser.name == "Relationship") {
                     val id = parser.getAttributeValue(null, "Id")
                     val target = parser.getAttributeValue(null, "Target")
-                    if (!id.isNullOrBlank() && !target.isNullOrBlank()) rels[id] = target
+                    if (!id.isNullOrBlank() && !target.isNullOrBlank()) {
+                        if (id.length > 256 || target.length > 512) {
+                            throw UnsupportedOfficeException("Workbook relationship metadata exceeds the text-size limit.")
+                        }
+                        if (rels.size >= MAX_RELATIONSHIPS) {
+                            throw UnsupportedOfficeException("Workbook exceeds $MAX_RELATIONSHIPS relationships.")
+                        }
+                        if (rels.put(id, target) != null) {
+                            throw UnsupportedOfficeException("Workbook contains duplicate relationship id: $id")
+                        }
+                    }
                 }
                 event = parser.next()
             }
         }
 
         val sheetRefs = mutableListOf<Pair<String, String>>()
+        var sheetRefsTruncated = false
         run {
             val parser = newParser(entries.getValue("xl/workbook.xml"))
             var event = parser.next()
             while (event != XmlPullParser.END_DOCUMENT) {
                 if (event == XmlPullParser.START_TAG && parser.name == "sheet") {
-                    val name = parser.getAttributeValue(null, "name") ?: "Sheet ${sheetRefs.size + 1}"
+                    val name = (parser.getAttributeValue(null, "name") ?: "Sheet ${sheetRefs.size + 1}").take(256)
                     val relId = parser.getAttributeValue(REL_NS, "id")
                         ?: parser.getAttributeValue(null, "id")
                         ?: parser.getAttributeValue(null, "r:id")
                         ?: ""
-                    sheetRefs += name to relId
+                    if (sheetRefs.size < 20) sheetRefs += name to relId else sheetRefsTruncated = true
                 }
                 event = parser.next()
             }
@@ -263,15 +332,14 @@ object OfficeParser {
         for ((index, ref) in sheetRefs.withIndex()) {
             if (sheets.size >= 20) break
             val (name, relId) = ref
-            val target = rels[relId]?.let { raw ->
-                when {
-                    raw.startsWith("/") -> raw.trimStart('/')
-                    raw.startsWith("xl/") -> raw
-                    else -> "xl/$raw"
-                }
-            } ?: "xl/worksheets/sheet${index + 1}.xml"
+            val relationshipTarget = rels[relId]
+            val target = if (relationshipTarget == null) {
+                "xl/worksheets/sheet${index + 1}.xml"
+            } else {
+                normalizeWorksheetTarget(relationshipTarget)
+                    ?: throw UnsupportedOfficeException("Workbook contains an unsafe worksheet relationship target.")
+            }
             val sheetBytes = entries[target]
-                ?: entries.entries.firstOrNull { it.key.endsWith("/${target.substringAfterLast('/')}") }?.value
             if (sheetBytes == null) {
                 sheets += SheetData(name, emptyList())
             } else {
@@ -279,7 +347,18 @@ object OfficeParser {
             }
         }
         if (sheets.isEmpty()) sheets += SheetData("Sheet 1", emptyList())
-        return SpreadsheetData(sheets)
+        return SpreadsheetData(sheets, truncated = sheetRefsTruncated || sheets.any { it.truncated })
+    }
+
+    private fun normalizeWorksheetTarget(raw: String): String? {
+        if (raw.isBlank() || raw.contains('\\') || raw.contains('\u0000') ||
+            raw.contains(':') || raw.contains('?') || raw.contains('#')
+        ) return null
+        val path = raw.removePrefix("/")
+        val segments = path.split('/')
+        if (segments.any { it.isBlank() || it == "." || it == ".." }) return null
+        val normalized = if (path.startsWith("xl/")) path else "xl/$path"
+        return normalized.takeIf { it.startsWith("xl/") }
     }
 
     private fun parseSheet(name: String, sheetXml: ByteArray, sharedStrings: List<String>): SheetData {
@@ -306,8 +385,18 @@ object OfficeParser {
                             cellValue = ""
                         }
                         "is" -> inInlineString = true
-                        "t" -> if (inInlineString) cellValue += parser.nextText()
-                        "v" -> if (!inInlineString) cellValue = parser.nextText()
+                        "t" -> if (inInlineString) {
+                            cellValue += parser.nextText()
+                            if (cellValue.length > MAX_CELL_TEXT_CHARS) {
+                                throw UnsupportedOfficeException("Spreadsheet cell exceeds the text-size limit.")
+                            }
+                        }
+                        "v" -> if (!inInlineString) {
+                            cellValue = parser.nextText()
+                            if (cellValue.length > MAX_CELL_TEXT_CHARS) {
+                                throw UnsupportedOfficeException("Spreadsheet cell exceeds the text-size limit.")
+                            }
+                        }
                     }
                 }
                 XmlPullParser.END_TAG -> {
@@ -346,21 +435,24 @@ object OfficeParser {
         return SheetData(name, rows, truncated)
     }
 
-    private fun columnIndexFromRef(ref: String): Int? {
+    internal fun columnIndexFromRef(ref: String): Int? {
         val letters = ref.takeWhile { it.isLetter() }
         if (letters.isEmpty()) return null
         var result = 0
         for (ch in letters) {
-            result = result * 26 + (ch.uppercaseChar() - 'A' + 1)
+            val digit = ch.uppercaseChar() - 'A' + 1
+            if (digit !in 1..26 || result > (MAX_SHEET_COLS - digit) / 26) return null
+            result = result * 26 + digit
         }
-        return result - 1
+        return (result - 1).takeIf { it in 0 until MAX_SHEET_COLS }
     }
 
     fun parsePresentation(entries: Map<String, ByteArray>): PresentationData {
         val slideEntries = entries.entries
             .filter { Regex("ppt/slides/slide\\d+\\.xml").matches(it.key) }
             .sortedBy { slideNumber(it.key) }
-        val slides = slideEntries.map { (key, bytes) ->
+        val truncated = slideEntries.size > MAX_PRESENTATION_SLIDES
+        val slides = slideEntries.take(MAX_PRESENTATION_SLIDES).map { (key, bytes) ->
             val texts = mutableListOf<String>()
             val parser = newParser(bytes)
             var inShape = false
@@ -374,11 +466,21 @@ object OfficeParser {
                     }
                     event == XmlPullParser.START_TAG && parser.name == "t" -> {
                         val text = parser.nextText()
-                        if (inShape) shapeText.append(text)
+                        if (inShape) {
+                            shapeText.append(text)
+                            if (shapeText.length > MAX_CELL_TEXT_CHARS) {
+                                throw UnsupportedOfficeException("Presentation shape text exceeds the text-size limit.")
+                            }
+                        }
                     }
                     event == XmlPullParser.END_TAG && parser.name == "sp" -> {
                         val text = normalize(shapeText.toString())
-                        if (text.isNotBlank()) texts += text
+                        if (text.isNotBlank()) {
+                            if (texts.size >= MAX_TEXT_BLOCKS) {
+                                throw UnsupportedOfficeException("Presentation slide exceeds the text-block limit.")
+                            }
+                            texts += text
+                        }
                         inShape = false
                     }
                 }
@@ -392,6 +494,9 @@ object OfficeParser {
                 while (fallbackEvent != XmlPullParser.END_DOCUMENT) {
                     if (fallbackEvent == XmlPullParser.START_TAG && fallbackParser.name == "t") {
                         all.append(fallbackParser.nextText()).append(" ")
+                        if (all.length > MAX_CELL_TEXT_CHARS) {
+                            throw UnsupportedOfficeException("Presentation slide fallback text exceeds the text-size limit.")
+                        }
                     }
                     if (fallbackEvent != XmlPullParser.END_DOCUMENT) fallbackEvent = fallbackParser.next()
                 }
@@ -399,7 +504,7 @@ object OfficeParser {
             }
             SlideData(slideNumber(key), texts)
         }
-        return PresentationData(slides)
+        return PresentationData(slides, truncated)
     }
 
     private fun slideNumber(path: String): Int =
@@ -414,10 +519,11 @@ object OfficeParser {
                 val parser = newParser(bytes)
                 var inRow = false
                 var inCell = false
+                var truncated = false
                 val cellText = StringBuilder()
                 var currentCells: MutableList<String>? = null
                 var event = parser.next()
-                while (event != XmlPullParser.END_DOCUMENT) {
+                odfSheetLoop@ while (event != XmlPullParser.END_DOCUMENT) {
                     when {
                         event == XmlPullParser.START_TAG && parser.name == "table-row" -> {
                             inRow = true
@@ -427,24 +533,40 @@ object OfficeParser {
                             inCell = true
                             cellText.setLength(0)
                         }
-                        event == XmlPullParser.TEXT && inCell -> cellText.append(parser.text ?: "")
+                        event == XmlPullParser.TEXT && inCell -> {
+                            cellText.append(parser.text ?: "")
+                            if (cellText.length > MAX_CELL_TEXT_CHARS) {
+                                throw UnsupportedOfficeException("ODF spreadsheet cell exceeds the text-size limit.")
+                            }
+                        }
                         event == XmlPullParser.END_TAG && parser.name == "table-cell" -> {
-                            currentCells?.add(normalize(cellText.toString()))
-                            if ((currentCells?.size ?: 0) >= MAX_SHEET_COLS) inCell = false else inCell = false
+                            if ((currentCells?.size ?: 0) < MAX_SHEET_COLS) {
+                                currentCells?.add(normalize(cellText.toString()))
+                            } else {
+                                truncated = true
+                            }
+                            inCell = false
                         }
                         event == XmlPullParser.END_TAG && parser.name == "table-row" -> {
                             val cells = currentCells
-                            if (inRow && cells != null && rows.size < MAX_SHEET_ROWS) rows += cells.toList()
+                            if (inRow && cells != null) {
+                                if (rows.size < MAX_SHEET_ROWS) rows += cells.toList()
+                                else {
+                                    truncated = true
+                                    break@odfSheetLoop
+                                }
+                            }
                             inRow = false
                             currentCells = null
                         }
                     }
                     if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
                 }
-                OfficeContent.Sheet(SpreadsheetData(listOf(SheetData("Sheet 1", rows))))
+                OfficeContent.Sheet(SpreadsheetData(listOf(SheetData("Sheet 1", rows, truncated)), truncated))
             }
             mime.contains("presentation") -> {
                 val slides = mutableListOf<SlideData>()
+                var truncated = false
                 val parser = newParser(bytes)
                 var currentTexts: MutableList<String>? = null
                 val paragraph = StringBuilder()
@@ -455,28 +577,42 @@ object OfficeParser {
                             currentTexts = mutableListOf()
                         }
                         event == XmlPullParser.START_TAG && (parser.name == "p" || parser.name == "h") -> paragraph.setLength(0)
-                        event == XmlPullParser.TEXT -> paragraph.append(parser.text ?: "")
+                        event == XmlPullParser.TEXT -> {
+                        paragraph.append(parser.text ?: "")
+                        if (paragraph.length > MAX_CELL_TEXT_CHARS) {
+                            throw UnsupportedOfficeException("ODF presentation paragraph exceeds the text-size limit.")
+                        }
+                    }
                         event == XmlPullParser.END_TAG && (parser.name == "p" || parser.name == "h") -> {
                             val text = normalize(paragraph.toString())
-                            if (text.isNotBlank()) currentTexts?.add(text)
+                            if (text.isNotBlank()) {
+                                val slideTexts = currentTexts ?: mutableListOf()
+                                if (slideTexts.size < MAX_TEXT_BLOCKS) slideTexts += text
+                                else truncated = true
+                            }
                         }
                         event == XmlPullParser.END_TAG && parser.name == "draw-page" -> {
-                            slides += SlideData(slides.size + 1, currentTexts?.toList() ?: emptyList())
+                            if (slides.size < MAX_PRESENTATION_SLIDES) {
+                                slides += SlideData(slides.size + 1, currentTexts?.toList() ?: emptyList())
+                            } else {
+                                truncated = true
+                            }
                             currentTexts = null
                         }
                     }
                     if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
                 }
-                OfficeContent.Slides(PresentationData(slides))
+                OfficeContent.Slides(PresentationData(slides, truncated))
             }
             else -> {
                 val blocks = mutableListOf<OfficeTextBlock>()
+                var truncated = false
                 val parser = newParser(bytes)
                 val paragraph = StringBuilder()
                 var heading = 0
                 var inParagraph = false
                 var event = parser.next()
-                while (event != XmlPullParser.END_DOCUMENT) {
+                odfTextLoop@ while (event != XmlPullParser.END_DOCUMENT) {
                     when {
                         event == XmlPullParser.START_TAG && parser.name == "p" -> {
                             inParagraph = true
@@ -488,16 +624,27 @@ object OfficeParser {
                             heading = 1
                             paragraph.setLength(0)
                         }
-                        event == XmlPullParser.TEXT && inParagraph -> paragraph.append(parser.text ?: "")
+                        event == XmlPullParser.TEXT && inParagraph -> {
+                            paragraph.append(parser.text ?: "")
+                            if (paragraph.length > MAX_CELL_TEXT_CHARS) {
+                                throw UnsupportedOfficeException("ODF text paragraph exceeds the text-size limit.")
+                            }
+                        }
                         event == XmlPullParser.END_TAG && (parser.name == "p" || parser.name == "h") -> {
                             val text = normalize(paragraph.toString())
-                            if (text.isNotBlank()) blocks += OfficeTextBlock(text, heading)
+                            if (text.isNotBlank()) {
+                                if (blocks.size < MAX_TEXT_BLOCKS) blocks += OfficeTextBlock(text, heading)
+                                else {
+                                    truncated = true
+                                    break@odfTextLoop
+                                }
+                            }
                             inParagraph = false
                         }
                     }
                     if (event != XmlPullParser.END_DOCUMENT) event = parser.next()
                 }
-                OfficeContent.Text(blocks)
+                OfficeContent.Text(blocks, truncated)
             }
         }
     }

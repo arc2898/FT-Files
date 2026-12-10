@@ -5,6 +5,8 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -66,6 +68,56 @@ class OfficeParserTest {
         assertEquals("Data", sheet.doc.sheets[0].name)
         assertEquals(listOf("Name", "Value"), sheet.doc.sheets[0].rows[0])
         assertEquals(listOf("Alpha", "42"), sheet.doc.sheets[0].rows[1])
+        assertEquals(false, sheet.doc.truncated)
+    }
+
+    @Test fun rejectsPackageEntryAndTotalExpandedSizeLimits() {
+        val entryTooLarge = zipOf(mapOf("word/document.xml" to "12345"))
+        assertThrows(UnsupportedOfficeException::class.java) {
+            OfficeParser.readEntries(ByteArrayInputStream(entryTooLarge), maxEntryBytes = 4)
+        }
+
+        val totalTooLarge = zipOf(mapOf("one.xml" to "123456", "two.xml" to "abcdef"))
+        assertThrows(UnsupportedOfficeException::class.java) {
+            OfficeParser.readEntries(ByteArrayInputStream(totalTooLarge), maxEntryBytes = 10, maxTotalBytes = 10)
+        }
+    }
+
+    @Test fun rejectsPackagesWithTooManyZipEntries() {
+        val bytes = zipOf(mapOf("one.xml" to "a", "two.xml" to "b"))
+        assertThrows(UnsupportedOfficeException::class.java) {
+            OfficeParser.readEntries(ByteArrayInputStream(bytes), maxEntries = 1)
+        }
+    }
+
+    @Test fun rejectsDirectoryEntriesWithPayload() {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("folder/"))
+            zip.write("hidden".toByteArray())
+            zip.closeEntry()
+        }
+        assertThrows(UnsupportedOfficeException::class.java) {
+            OfficeParser.readEntries(ByteArrayInputStream(out.toByteArray()))
+        }
+    }
+
+    @Test fun rejectsUnsafeWorkbookRelationshipTargets() {
+        val entries = mapOf(
+            "xl/workbook.xml" to """<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Data" r:id="rId1"/></sheets></workbook>""",
+            "xl/_rels/workbook.xml.rels" to """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="../worksheets/sheet1.xml"/></Relationships>""",
+            "xl/worksheets/sheet1.xml" to """<worksheet><sheetData><row r="1"><c r="A1"><v>42</v></c></row></sheetData></worksheet>""",
+        )
+        assertThrows(UnsupportedOfficeException::class.java) {
+            OfficeParser.parseBest(ByteArrayInputStream(zipOf(entries)))
+        }
+    }
+
+    @Test fun rejectsOverflowingSpreadsheetColumnReferences() {
+        assertEquals(0, OfficeParser.columnIndexFromRef("A1"))
+        assertEquals(25, OfficeParser.columnIndexFromRef("Z999"))
+        assertNull(OfficeParser.columnIndexFromRef("AA1"))
+        assertNull(OfficeParser.columnIndexFromRef("ZZZZZZZZZZZZZZZZ999"))
     }
 
     @Test fun parsesPresentationSlides() {
