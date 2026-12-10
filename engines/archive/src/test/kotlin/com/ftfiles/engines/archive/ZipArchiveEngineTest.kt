@@ -44,6 +44,29 @@ class ZipArchiveEngineTest {
         }
     }
 
+
+    @Test fun rejectsDirectoryEntriesWithHiddenPayload() {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("folder/"))
+            zip.write("hidden payload".toByteArray())
+            zip.closeEntry()
+        }
+        val bytes = out.toByteArray()
+        val dest = java.nio.file.Files.createTempDirectory("ft_directory_payload").toFile()
+        try {
+            assertThrows(InvalidArchiveException::class.java) {
+                ZipArchiveEngine.listEntries(ByteArrayInputStream(bytes))
+            }
+            assertThrows(InvalidArchiveException::class.java) {
+                ZipArchiveEngine.extractToDirectory(ByteArrayInputStream(bytes), dest)
+            }
+            assertTrue(dest.listFiles()?.isEmpty() == true)
+        } finally {
+            dest.deleteRecursively()
+        }
+    }
+
     @Test fun extractsSafely() {
         val bytes = makeZip(mapOf("a.txt" to "hello", "dir/b.txt" to "world!"))
         val dest = java.nio.file.Files.createTempDirectory("ft_extract_test").toFile()

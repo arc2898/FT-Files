@@ -62,7 +62,11 @@ object ZipArchiveEngine {
                     throw ArchiveLimitException("Archive exceeds ${limits.maxEntries} entries")
                 }
                 var counted = 0L
-                if (!entry.isDirectory) {
+                if (entry.isDirectory) {
+                    if (zip.read() >= 0) {
+                        throw InvalidArchiveException("Directory entry contains file data: ${entry.name}")
+                    }
+                } else {
                     while (true) {
                         val read = zip.read(buffer)
                         if (read < 0) break
@@ -169,6 +173,9 @@ object ZipArchiveEngine {
 
                     val stagedTarget = resolveInside(staging, name)
                     if (isDirectory) {
+                        if (zip.read() >= 0) {
+                            throw InvalidArchiveException("Directory entry contains file data: $name")
+                        }
                         if (stagedTarget.exists()) {
                             throw ArchiveConflictException("Archive contains a conflicting directory path: $name")
                         }
