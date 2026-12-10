@@ -6,7 +6,7 @@
 
 An Advanced Android Storage Workstation — File Manager, Drives, USB Tools & Encrypted Vault
 
-![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white) ![Language](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white) ![Framework](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4) ![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-181717?logo=github) ![Version](https://img.shields.io/badge/Version-0.4.0-orange)
+![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white) ![Language](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white) ![Framework](https://img.shields.io/badge/UI-Compose%20Multiplatform-4285F4) ![Open Source](https://img.shields.io/badge/Open%20Source-GitHub-181717?logo=github) ![Version](https://img.shields.io/badge/Version-0.4.0-orange)
 
 Built by arc2898.
 
@@ -147,8 +147,8 @@ Captured on the Android 37 emulator and a physical device during verification (`
 | Developer | arc2898 |
 | Version | 0.4.0 |
 | Language | Kotlin |
-| Framework | Jetpack Compose |
-| Architecture | Modular (app + core + engines) |
+| Framework | Compose Multiplatform / Jetpack Compose |
+| Architecture | Modular + Kotlin Multiplatform shared layers |
 | Storage | DataStore + app-private files |
 | Build System | Gradle 9.6 / AGP 9.4.1 / Kotlin 2.5.0 |
 | Testing | JUnit (20+ tests) |
@@ -164,7 +164,7 @@ Captured on the Android 37 emulator and a physical device during verification (`
 | Windows desktop | In development (`:apps:desktop`, Compose Multiplatform) |
 | Web | Not supported |
 
-FT-Files is a native Android application with a native Windows desktop companion in development. It is not a cross-platform or web app.
+FT-Files is Android-first with a Windows desktop companion. Domain models, file-type sorting and design-system components are shared through Kotlin Multiplatform; storage, system integration and explorer orchestration remain platform-specific. Web is not supported.
 
 ---
 
@@ -178,9 +178,9 @@ FT-Files separates its functionality into independent modules.
 |---|---|
 | `:apps:android` | Android shell, navigation, features, settings, vault & Drive logic |
 | `:apps:desktop` | FT-Files for Windows (Compose Desktop): Finder-style UI, drives, disk tools |
-| `:core:model` | Pure-Kotlin domain models (no Android dependencies) |
-| `:core:designsystem` | Theme engine, tokens, icon registry, glass components |
-| `:core:storage-core` | StorageProvider contract + real filesystem provider (shared JVM) |
+| `:core:model` | Kotlin Multiplatform domain models and file-sorting rules (`commonMain`, Android + JVM targets) |
+| `:core:designsystem` | Shared Compose Multiplatform theme, tokens, icons, file badges and glass components (`commonMain`) |
+| `:core:storage-core` | JVM storage-provider contract + real filesystem provider (used by Android and Desktop) |
 | `:core:storage` | Android providers (SAF/MediaStore/Shizuku), drive registry, USB |
 | `:engines:archive` | Streaming ZIP engine (zip-slip safe) |
 | `:engines:partitions` | Defensive GPT/MBR parser + filesystem signatures |

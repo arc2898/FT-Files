@@ -1,6 +1,6 @@
 # Desktop Architecture — FT-Files for Windows
 
-Status: Milestone D1 (shell + file manager) in progress. This document describes the
+Status: Milestone D1 (shell + file manager) in progress; Android and Desktop share KMP model and design-system modules. This document describes the
 Windows product target: what it is, which code it shares with Android, and how the
 PC-only capabilities are built honestly.
 
@@ -17,8 +17,8 @@ the mobile limits.
 
 | Layer | Choice |
 |---|---|
-| Language | Kotlin 2.4.10 (JVM 17 bytecode, JDK 21 runtime) |
-| UI | Compose Multiplatform 1.12.2 (Desktop), Material 3 |
+| Language | Kotlin 2.5.0 (JVM 17 bytecode, JDK 21 runtime) |
+| UI | Compose Multiplatform 1.13.0, Material 3 |
 | Build | Gradle 9.6 wrapper, `:apps:desktop` module |
 | Storage | `java.nio.file` / `java.io.File`, `FileStore`, shared `StorageProvider` |
 | Windows data | PowerShell + CIM/Win32 (`Get-Disk`, `Win32_LogicalDisk`, `Get-Partition`) |
@@ -32,8 +32,8 @@ like the Android app.
 ## Module relationships
 
 ```
-:apps:desktop ──► :core:designsystem (same Compose sources)
-              ──► :core:model
+:apps:desktop ──► :core:designsystem (KMP JVM target)
+              ──► :core:model (KMP JVM target)
               ──► :core:storage-core (StorageProvider + FileStorageProvider)
               ──► :engines:archive, :engines:partitions, :engines:office
 ```
@@ -41,9 +41,11 @@ like the Android app.
 `:apps:desktop` never depends on `:apps:android` or `:core:storage` (Android-only).
 `:core:storage-core` exists precisely so both products share the provider contract.
 
-The design-system sources contain no Android APIs, so the desktop module compiles the
-same files today. When the shared library set grows, they move to a proper
-multi-platform source set.
+The design-system is now a proper Kotlin Multiplatform module with `commonMain`,
+Android and JVM targets. Desktop depends on its JVM variant; it no longer points
+directly at the Android module's source directory. File-type icon mapping and
+shared entry badges are in common Compose code. Platform-specific menus, keyboard
+shortcuts, native file opening and window integration remain in Desktop.
 
 ## Windows storage model
 
@@ -83,9 +85,10 @@ Claims come only after measurement (see `docs/performance/BENCHMARKS.md`):
 
 ## Cloud drives
 
-`StorageProvider` is the seam. Planned order: WebDAV/SFTP (no OAuth), then Google Drive
-and OneDrive via OAuth, then the Windows Cloud Files API for Explorer-style placeholders.
-Each provider declares its capabilities; unsupported operations are hidden or explained.
+`StorageProvider` is the seam. Google Drive OAuth and the Android Drive provider are
+implemented in the Android app; the Windows provider is not wired yet. WebDAV/SFTP,
+OneDrive and the Windows Cloud Files API remain future work. Each provider declares
+its capabilities; unsupported operations are hidden or explained.
 
 ## Icon pipeline
 

@@ -1,10 +1,10 @@
 # ADR-0001 — Toolchain versions (Android + shared Compose migration baseline)
 
-Date: 2026-12-10 · Status: accepted · Verify each pin through GitHub Actions before module migration.
+Date: 2026-12-10 · Status: accepted · Android and Desktop toolchain baseline verified by GitHub Actions.
 
 ## Context
 
-FT-Files currently ships an Android application and a Windows Compose Desktop application. The design-system source is reused by copying it into the Desktop compile source set; this is a temporary bridge, not a shared UI module.
+FT-Files ships an Android application and a Windows Compose Desktop companion. Before this migration, Android and Desktop used independently configured Compose stacks, and Desktop manually compiled the Android design-system source directory. That source-copy arrangement was a temporary bridge, not a shared UI module.
 
 A Kotlin Multiplatform shared UI module must use a mutually supported Kotlin Gradle Plugin (KGP), Android Gradle Plugin (AGP), Gradle and Compose Multiplatform combination. The official KMP compatibility matrix lists KGP 2.5.0 as fully supported with Gradle 8.14–9.8.1 and AGP 8.8.2–9.4.1. The current AGP 9.5.3 / Kotlin 2.4.10 pair is outside that documented KMP range.
 
@@ -22,7 +22,16 @@ Use this pinned baseline for the KMP/UI migration:
 
 AGP 9 built-in Kotlin remains enabled. Do not apply `org.jetbrains.kotlin.android` to Android application modules. Apply the Kotlin Compose compiler plugin at the same Kotlin version. Do not change the Gradle wrapper until a supported reason requires it.
 
-This commit updates only the pinned toolchain and its documentation. It does not yet convert `:core:model`, `:core:designsystem` or storage contracts to KMP. Those module migrations require separate builds and tests.
+## Implementation status (2026-12-10)
+
+The shared-layer migration has started on `main`:
+
+- `:core:model` is a Kotlin Multiplatform module with `commonMain`, Android and JVM targets. File-domain models, MIME/category classification and deterministic sorting are in common code.
+- `:core:designsystem` is a Kotlin Multiplatform module with `commonMain`, Android and JVM targets. Themes, tokens, icons, glass surfaces and shared file-entry presentation components are common Compose code.
+- `:apps:desktop` now depends on `:core:designsystem`; it no longer compiles the design-system source directory directly.
+- Android and Desktop builds plus JVM unit tests passed in GitHub Actions for commit `87668881607c108598b824aac9bfcd9d94a2082a`. Later file-presentation and sorting changes are validated by their own CI runs.
+
+The storage provider contracts remain JVM-based because they expose `java.io.InputStream` and `OutputStream`. They are not yet a KMP common API. Android and Desktop feature orchestration and platform adapters also remain separate.
 
 ## Alternatives considered
 
@@ -33,11 +42,11 @@ This commit updates only the pinned toolchain and its documentation. It does not
 ## Consequences and constraints
 
 - Validate Android assemble, Desktop compile and all unit tests after changing the toolchain.
-- Migrate `:core:model` to `commonMain` before any common UI depends on it.
-- Convert `:core:designsystem` to the Android KMP library plugin and add a JVM Desktop target; Desktop must depend on the module instead of manually compiling its Android source directory.
+- Keep domain models and shared Compose presentation in `commonMain`; add tests for common rules and verify Android + Desktop consumers in CI.
+- Keep `:core:designsystem` as the Android KMP library plugin with Android and JVM targets; do not reintroduce manual source-directory copying into Desktop.
 - Keep Android-only effects, window APIs, storage pickers and system integration behind platform-specific source sets.
 - The KMP compatibility table currently documents macOS 13 arm64; do not advertise Intel macOS support until an appropriate target is verified.
-- Do not migrate Java `InputStream`/`OutputStream` contracts into common code unchanged. Adopt a multiplatform streaming abstraction before sharing storage operations.
+- `:core:storage-core` remains JVM-based for now. Do not migrate Java `InputStream`/`OutputStream` contracts into common code unchanged. Adopt a multiplatform streaming abstraction before sharing storage operations.
 - Do not mark iOS, Linux, Android TV or ChromeOS as shipped until each has a real application shell and platform acceptance tests.
 
 ## Sources

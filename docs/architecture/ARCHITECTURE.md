@@ -1,25 +1,30 @@
 # Architecture
 
-FT-Files is a modular native Android app. Kotlin owns the platform lifecycle,
-permissions, UI state and navigation. Pure-Kotlin engines own testable logic.
-Android-library modules own platform integrations (storage providers, USB).
+FT-Files is an Android-first application with a Windows Compose Desktop companion.
+Kotlin Multiplatform shares the domain model, deterministic file sorting and
+Compose design-system layer. Kotlin/JVM and Android adapters own platform
+lifecycle, permissions, storage providers, devices, windowing and feature
+orchestration. Pure-Kotlin engines own testable format and data-processing logic.
 
 ## Layers
 
 ```
-UI (Compose screens, per-feature packages in :app)
-  │  state via ViewModels (StateFlow<UiState>)
-Domain models (:core:model) — FileEntry, DriveInfo, StorageResult/Error, FileTypes
-Repositories (:app data) — Settings (DataStore), History (JSON file),
-                         OperationManager (tracked background ops), VaultManager
-Providers (:core:storage) — StorageProvider: FileStorageProvider, SafStorageProvider
-                            DriveRegistry (StorageManager), MediaStoreCatalog, UsbCatalog
-Engines (pure JVM) — ZipArchiveEngine, PartitionTableParser (unit-tested)
-Design system (:core:designsystem) — theme/tokens/icons/glass/components
+Android UI (:apps:android) ── Compose screens, navigation, ViewModels
+Windows UI (:apps:desktop) ─ Compose Desktop screens, native window/input adapters
+Shared domain (:core:model) ─ KMP commonMain: FileEntry, DriveInfo, StorageResult,
+                              FileTypes, FileSortMode, sortFileEntries
+Shared UI (:core:designsystem) ─ KMP commonMain: theme, tokens, icons, glass,
+                                 shared file-entry icons and badges
+Repositories / feature state ─ platform app modules (DataStore, history, vault,
+                               Google Drive OAuth, operation orchestration)
+Providers ─ JVM storage-core + Android storage providers (SAF, MediaStore,
+            Shizuku, DriveRegistry, USB)
+Engines (JVM) ─ ZipArchiveEngine, PartitionTableParser, Office parsers
 ```
 
 ## Key contracts
 
+- **KMP boundary**: shared model and Compose design-system code stay in `commonMain`. Android and Desktop own their app lifecycle, permissions, windowing and device integration.
 - **StorageProvider**: every storage backend implements one interface and
   declares `capabilities()`. Locators are opaque (path for File, content URI
   for SAF/MediaStore). All failures are typed `StorageError`s in a
