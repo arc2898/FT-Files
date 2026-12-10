@@ -264,7 +264,9 @@ class ShizukuStorageProvider : StorageProvider {
                 try {
                     statEntry(locator, parent)
                 } catch (e: StorageException) {
-                    if (e.error is StorageError.IoFailure) {
+                    if (e.error.message.contains("No such file or directory", ignoreCase = true) ||
+                        e.error.message.contains("not found", ignoreCase = true)
+                    ) {
                         throw StorageException(StorageError.NotFound(locator))
                     }
                     throw e
@@ -343,6 +345,7 @@ class ShizukuStorageProvider : StorageProvider {
             runStorage {
                 validateEntryName(name)?.let { throw StorageException(it) }
                 val target = joinPath(parentLocator, name.trim())
+                ensureTargetDoesNotExist(target)
                 runCommand(listOf("mkdir", "--", target))
                 statEntry(target, parentLocator)
             }
@@ -353,6 +356,7 @@ class ShizukuStorageProvider : StorageProvider {
             runStorage {
                 validateEntryName(name)?.let { throw StorageException(it) }
                 val target = joinPath(parentLocator, name.trim())
+                ensureTargetDoesNotExist(target)
                 runCommand(listOf("touch", "--", target))
                 statEntry(target, parentLocator)
             }
@@ -364,6 +368,7 @@ class ShizukuStorageProvider : StorageProvider {
                 validateEntryName(newName)?.let { throw StorageException(it) }
                 val parent = locator.substringBeforeLast('/').ifBlank { "/" }
                 val target = joinPath(parent, newName.trim())
+                if (target != locator) ensureTargetDoesNotExist(target)
                 runCommand(listOf("mv", "--", locator, target))
                 statEntry(target, parent)
             }
@@ -387,6 +392,9 @@ class ShizukuStorageProvider : StorageProvider {
             val destName = (name ?: sourceLocator.substringAfterLast('/')).trim()
             validateEntryName(destName)?.let { throw StorageException(it) }
             val target = joinPath(destinationDirectoryLocator, destName)
+            ensureTargetDoesNotExist(target)
+            val sourceEntry = statEntry(sourceLocator, null)
+            if (sourceEntry.isDirectory) rejectDirectoryIntoDescendant(sourceLocator, target)
             runCommand(listOf("cp", "-r", "--", sourceLocator, target))
             statEntry(target, destinationDirectoryLocator)
         }
@@ -401,8 +409,35 @@ class ShizukuStorageProvider : StorageProvider {
             val destName = (name ?: sourceLocator.substringAfterLast('/')).trim()
             validateEntryName(destName)?.let { throw StorageException(it) }
             val target = joinPath(destinationDirectoryLocator, destName)
+            ensureTargetDoesNotExist(target)
+            val sourceEntry = statEntry(sourceLocator, null)
+            if (sourceEntry.isDirectory) rejectDirectoryIntoDescendant(sourceLocator, target)
             runCommand(listOf("mv", "--", sourceLocator, target))
             statEntry(target, destinationDirectoryLocator)
+        }
+    }
+
+    private fun ensureTargetDoesNotExist(target: String) {
+        val result = runCommand(
+            listOf(
+                "sh", "-c",
+                "if [ -e \"\\$1\" ] || [ -L \"\\$1\" ]; then printf 'EXISTS'; else printf 'MISSING'; fi",
+                "sh", target,
+            ),
+        ).trim()
+        if (result == "EXISTS") {
+            throw StorageException(StorageError.AlreadyExists(target.substringAfterLast('/')))
+        }
+        if (result != "MISSING") {
+            throw StorageException(StorageError.IoFailure("Could not verify destination path state."))
+        }
+    }
+
+    private fun rejectDirectoryIntoDescendant(source: String, target: String) {
+        if (isShizukuDirectoryDescendant(source, target)) {
+            throw StorageException(
+                StorageError.InvalidName("Cannot copy or move a directory into itself or one of its descendants."),
+            )
         }
     }
 
@@ -434,6 +469,14 @@ class ShizukuStorageProvider : StorageProvider {
             ).apply { isAccessible = true }
         }
     }
+}
+
+/** Lexical containment check for absolute Android paths. */
+internal fun isShizukuDirectoryDescendant(source: String, target: String): Boolean {
+    val sourcePath = source.trimEnd('/').ifBlank { "/" }
+    val targetPath = target.trimEnd('/').ifBlank { "/" }
+    if (sourcePath == "/") return targetPath.startsWith("/")
+    return targetPath == sourcePath || targetPath.startsWith("$sourcePath/")
 }
 
 /** Parses one stat record without starting a new Shizuku process. */
@@ -474,9 +517,13 @@ internal fun validateShizukuDeletePath(path: String) {
     val normalized = "/" + path.split('/').filter { it.isNotEmpty() }.joinToString("/")
     val protectedRoots = setOf(
         "/", "/system", "/vendor", "/product", "/system_ext",
-        "/data", "/data/data", "/metadata", "/apex", "/storage",
+        "/data", "/data/data", "/data/user", "/data/user_de", "/data/app",
+        "/data/system", "/data/misc", "/metadata", "/apex", "/storage",
     )
-    require(normalized !in protectedRoots) {
-        "FT-Files blocks recursive deletion of protected system and storage roots."
+    val protected = protectedRoots.any { root ->
+        normalized == root || (root != "/" && normalized.startsWith("$root/"))
+    }
+    require(!protected) {
+        "FT-Files blocks recursive deletion of protected system, application-data and storage roots."
     }
 }

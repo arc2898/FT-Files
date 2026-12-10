@@ -3,6 +3,7 @@ package com.ftfiles.storage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShizukuStorageSafetyTest {
@@ -36,12 +37,27 @@ class ShizukuStorageSafetyTest {
     }
 
     @Test
-    fun blocksRecursiveDeletionOfCriticalRoots() {
-        listOf("/", "/system", "/vendor", "/product", "/data", "/storage", "/apex").forEach { path ->
+    fun blocksRecursiveDeletionOfCriticalRootsAndSubtrees() {
+        listOf(
+            "/", "/system", "/system/bin/sh", "/vendor", "/product", "/data",
+            "/data/user/0/com.example", "/data/user_de/0/com.example",
+            "/data/app/com.example/base.apk", "/data/system", "/metadata", "/apex", "/storage",
+        ).forEach { path ->
             assertThrows(IllegalArgumentException::class.java) {
                 validateShizukuDeletePath(path)
             }
         }
+        // User-managed files remain addressable below a non-root storage folder.
+        validateShizukuDeletePath("/storage/emulated/0/Download/old.zip")
+    }
+
+    @Test
+    fun blocksCopyingDirectoriesIntoTheirOwnDescendants() {
+        assertTrue(isShizukuDirectoryDescendant("/storage/emulated/0/Docs", "/storage/emulated/0/Docs/sub"))
+        assertTrue(isShizukuDirectoryDescendant("/storage/emulated/0/Docs", "/storage/emulated/0/Docs"))
+        assertTrue(isShizukuDirectoryDescendant("/", "/storage/emulated/0/Docs"))
+        assertEquals(false, isShizukuDirectoryDescendant("/storage/emulated/0/Docs", "/storage/emulated/0/Docs-old"))
+        assertEquals(false, isShizukuDirectoryDescendant("/storage/emulated/0/Docs", "/storage/emulated/0/Pictures"))
     }
 
     @Test
