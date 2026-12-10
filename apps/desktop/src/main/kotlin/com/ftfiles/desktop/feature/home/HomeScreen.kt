@@ -175,7 +175,7 @@ fun DriveCard(drive: DriveInfo, modifier: Modifier = Modifier, onClick: () -> Un
                         .background(scheme.primary.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(drive.letterLabel, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                    Text(DesktopDrives.displayIdentifier(drive), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
                 }
                 Spacer(Modifier.width(FtSpacing.xs))
                 Column(modifier = Modifier.weight(1f)) {

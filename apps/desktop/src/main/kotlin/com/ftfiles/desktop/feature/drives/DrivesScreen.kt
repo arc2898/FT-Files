@@ -72,7 +72,7 @@ fun DrivesScreen(app: AppState) {
                         Spacer(Modifier.width(FtSpacing.xs))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "${drive.letterLabel} ${drive.label}",
+                                "${DesktopDrives.displayIdentifier(drive)} ${drive.label}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = scheme.onSurface,
                             )

@@ -43,7 +43,7 @@ compose.desktop {
     application {
         mainClass = "com.ftfiles.desktop.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Msi)
+            targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "FT-Files"
             packageVersion = "0.4.0"
             description = "FT-Files for Windows — storage workstation"

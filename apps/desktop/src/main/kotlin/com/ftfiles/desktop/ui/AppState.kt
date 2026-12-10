@@ -9,7 +9,8 @@ import com.ftfiles.desktop.data.DesktopSettingsState
 import com.ftfiles.desktop.data.DesktopSettingsStore
 import com.ftfiles.desktop.feature.explorer.ExplorerState
 import com.ftfiles.desktop.storage.RawDisk
-import com.ftfiles.desktop.storage.WindowsDrives
+import com.ftfiles.desktop.storage.DesktopDrives
+import com.ftfiles.desktop.storage.DesktopPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,7 +59,7 @@ class AppState {
         private set
 
     /** User folders that really exist on this PC (Desktop, Documents, …). */
-    val quickAccess: List<Pair<String, java.io.File>> by lazy { WindowsDrives.quickAccess() }
+    val quickAccess: List<Pair<String, java.io.File>> by lazy { DesktopDrives.quickAccess() }
 
     val explorer = ExplorerState(scope, places) { settings }
 
@@ -76,7 +77,7 @@ class AppState {
     fun refreshDrives() {
         scope.launch {
             drivesLoading = true
-            drives = WindowsDrives.enumerate()
+            drives = DesktopDrives.enumerate()
             drivesLoading = false
         }
     }
