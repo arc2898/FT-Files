@@ -273,7 +273,42 @@ class ShizukuStorageProvider : StorageProvider {
 
     override suspend fun openRead(locator: String): StorageResult<InputStream> =
         withContext(Dispatchers.IO) {
-            runStorage { newProcess(listOf("cat", "--", locator)).inputStream }
+            runStorage {
+                val process = newProcess(listOf("cat", "--", locator))
+                val stderr = startCapture(process.errorStream, "read-stderr")
+                object : FilterInputStream(process.inputStream) {
+                    private var closed = false
+
+                    override fun close() {
+                        if (closed) return
+                        closed = true
+                        var closeFailure: IOException? = null
+                        try {
+                            super.close()
+                        } catch (failure: IOException) {
+                            closeFailure = failure
+                        }
+                        try {
+                            val exit = waitForExit(process, READ_TIMEOUT_MILLIS, "read")
+                            stderr.second.join(STREAM_JOIN_TIMEOUT_MILLIS)
+                            if (stderr.second.isAlive || stderr.first.failure != null) {
+                                throw IOException("Could not collect Shizuku read result.")
+                            }
+                            if (exit != 0) {
+                                throw IOException(
+                                    stderr.first.text.trim().take(300).ifBlank { "Read failed (exit $exit)" },
+                                )
+                            }
+                        } catch (failure: Exception) {
+                            if (closeFailure == null) closeFailure = failure as? IOException
+                                ?: IOException(failure.message ?: "Shizuku read failed", failure)
+                        } finally {
+                            if (isProcessAlive(process)) terminateProcess(process)
+                        }
+                        closeFailure?.let { throw it }
+                    }
+                }
+            }
         }
 
     override suspend fun openWrite(locator: String, truncate: Boolean): StorageResult<OutputStream> =
@@ -386,6 +421,7 @@ class ShizukuStorageProvider : StorageProvider {
         const val STAT_BATCH_SIZE = 128
         const val COMMAND_TIMEOUT_MILLIS = 20_000L
         const val WRITE_TIMEOUT_MILLIS = 120_000L
+        const val READ_TIMEOUT_MILLIS = 120_000L
         const val STREAM_JOIN_TIMEOUT_MILLIS = 1_000L
 
         val NEW_PROCESS_METHOD by lazy {
