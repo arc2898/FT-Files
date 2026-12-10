@@ -11,7 +11,9 @@ import com.ftfiles.core.model.StorageError
 import com.ftfiles.core.model.StorageResult
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -190,31 +192,117 @@ class SafStorageProvider(
         destinationDirectoryLocator: String,
         name: String?,
     ): StorageResult<FileEntry> = withContext(Dispatchers.IO) {
-        runStorage {
-            val source = entryFromCursor(documentUri(sourceLocator), null)
+        val createdLocators = mutableListOf<String>()
+        try {
+            val sourceUri = documentUri(sourceLocator)
+            val destinationUri = documentUri(destinationDirectoryLocator)
+            val source = entryFromCursor(sourceUri, parentLocator = null)
             if (source.name.isEmpty()) throw StorageException(StorageError.NotFound(sourceLocator))
-            val destName = (name ?: source.name).trim()
-            validateEntryName(destName)?.let { throw StorageException(it) }
+
             if (source.isDirectory) {
-                val newDir = createDirectory(destinationDirectoryLocator, destName)
-                val created = (newDir as? StorageResult.Success)?.value
-                    ?: throw StorageException((newDir as StorageResult.Failure).error)
-                listChildren(sourceLocator).valueOrNull()?.forEach { child ->
-                    copy(child.locator, created.locator, child.name)
+                val sameDocument = DocumentsContract.getDocumentId(sourceUri) ==
+                    DocumentsContract.getDocumentId(destinationUri)
+                val destinationIsDescendant = DocumentsContract.isChildDocument(resolver, sourceUri, destinationUri)
+                if (sameDocument || destinationIsDescendant) {
+                    throw StorageException(StorageError.InvalidName("Cannot copy a directory into itself or one of its descendants"))
                 }
-                created
-            } else {
-                val createdResult = createFile(destinationDirectoryLocator, destName, source.mimeType)
-                val created = (createdResult as? StorageResult.Success)?.value
-                    ?: throw StorageException((createdResult as StorageResult.Failure).error)
-                openRead(sourceLocator).valueOrNull()?.use { input ->
-                    openWrite(created.locator).valueOrNull()?.use { output ->
-                        input.copyTo(output, bufferSize = 64 * 1024)
-                    } ?: throw StorageException(StorageError.PermissionDenied("Cannot write destination"))
-                } ?: throw StorageException(StorageError.NotFound(sourceLocator))
-                created
+            }
+
+            val destinationName = (name ?: source.name).trim()
+            validateEntryName(destinationName)?.let { throw StorageException(it) }
+            val copied = copyDocument(
+                sourceLocator = sourceLocator,
+                destinationDirectoryLocator = destinationDirectoryLocator,
+                destinationName = destinationName,
+                createdLocators = createdLocators,
+            )
+            StorageResult.Success(copied)
+        } catch (cancelled: CancellationException) {
+            cleanupCreated(createdLocators)
+            throw cancelled
+        } catch (failure: StorageException) {
+            val cleanupFailure = cleanupCreated(createdLocators)
+            StorageResult.Failure(
+                if (cleanupFailure == null) failure.error
+                else StorageError.IoFailure("${failure.error.message}; incomplete destination cleanup failed: $cleanupFailure"),
+            )
+        } catch (failure: SecurityException) {
+            val cleanupFailure = cleanupCreated(createdLocators)
+            val detail = (failure.message ?: "Permission denied") +
+                (cleanupFailure?.let { "; cleanup failed: $it" } ?: "")
+            StorageResult.Failure(StorageError.PermissionDenied(detail))
+        } catch (failure: Exception) {
+            val cleanupFailure = cleanupCreated(createdLocators)
+            StorageResult.Failure(
+                StorageError.IoFailure(
+                    (failure.message ?: failure.javaClass.simpleName) +
+                        (cleanupFailure?.let { "; incomplete destination cleanup failed: $it" } ?: ""),
+                ),
+            )
+        }
+    }
+
+    private suspend fun copyDocument(
+        sourceLocator: String,
+        destinationDirectoryLocator: String,
+        destinationName: String,
+        createdLocators: MutableList<String>,
+    ): FileEntry {
+        val source = entryFromCursor(documentUri(sourceLocator), parentLocator = null)
+        if (source.name.isEmpty()) throw StorageException(StorageError.NotFound(sourceLocator))
+
+        if (source.isDirectory) {
+            val directoryResult = createDirectory(destinationDirectoryLocator, destinationName)
+            val createdDirectory = directoryResult.valueOrNull()
+                ?: throw StorageException(directoryResult.errorOrNull() ?: StorageError.IoFailure("Cannot create destination directory"))
+            createdLocators += createdDirectory.locator
+
+            val childrenResult = listChildren(sourceLocator)
+            val children = childrenResult.valueOrNull()
+                ?: throw StorageException(childrenResult.errorOrNull() ?: StorageError.IoFailure("Cannot list source directory"))
+            for (child in children) {
+                copyDocument(
+                    sourceLocator = child.locator,
+                    destinationDirectoryLocator = createdDirectory.locator,
+                    destinationName = child.name,
+                    createdLocators = createdLocators,
+                )
+            }
+            return createdDirectory
+        }
+
+        val fileResult = createFile(destinationDirectoryLocator, destinationName, source.mimeType)
+        val createdFile = fileResult.valueOrNull()
+            ?: throw StorageException(fileResult.errorOrNull() ?: StorageError.IoFailure("Cannot create destination file"))
+        createdLocators += createdFile.locator
+
+        val input = openRead(sourceLocator).valueOrNull()
+            ?: throw StorageException(StorageError.NotFound(sourceLocator))
+        input.use { sourceStream ->
+            val output = openWrite(createdFile.locator).valueOrNull()
+                ?: throw StorageException(StorageError.PermissionDenied("Cannot write destination"))
+            output.use { destinationStream ->
+                sourceStream.copyTo(destinationStream, bufferSize = COPY_BUFFER_SIZE)
             }
         }
+        return createdFile
+    }
+
+    /** Remove newly-created children before their parent directories. */
+    private suspend fun cleanupCreated(locators: List<String>): String? =
+        withContext(NonCancellable) {
+            var firstFailure: String? = null
+            for (locator in locators.asReversed()) {
+                val result = delete(locator)
+                if (result is StorageResult.Failure && firstFailure == null) {
+                    firstFailure = result.error.message
+                }
+            }
+            firstFailure
+        }
+
+    private companion object {
+        const val COPY_BUFFER_SIZE = 64 * 1024
     }
 
     override suspend fun move(

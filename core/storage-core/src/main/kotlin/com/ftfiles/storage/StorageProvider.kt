@@ -6,13 +6,14 @@ import com.ftfiles.core.model.StorageError
 import com.ftfiles.core.model.StorageResult
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.CancellationException
 
 /**
  * Unified storage abstraction (spec §6.1).
  *
  * Providers differ in capability — callers must consult [capabilities] and the
  * typed [StorageResult.Failure] errors instead of assuming every operation works.
- * Locators are opaque provider-specific tokens (see FileEntry).
+ * Locators are opaque, provider-specific tokens (see FileEntry).
  */
 interface StorageProvider {
     val providerId: String
@@ -51,9 +52,11 @@ fun validateEntryName(name: String): StorageError.InvalidName? {
     }
 }
 
-/** Maps thrown exceptions to typed [StorageResult.Failure]s. Public: provider modules share it. */
+/** Maps thrown exceptions to typed [StorageResult.Failure]s without swallowing coroutine cancellation. */
 inline fun <T> runStorage(block: () -> T): StorageResult<T> = try {
     StorageResult.Success(block())
+} catch (e: CancellationException) {
+    throw e
 } catch (e: SecurityException) {
     StorageResult.Failure(StorageError.PermissionDenied(e.message ?: "Permission denied"))
 } catch (e: java.io.FileNotFoundException) {
