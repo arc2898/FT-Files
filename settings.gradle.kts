@@ -21,8 +21,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "FT-Files"
 
-// Build Shizuku-API (api + provider + aidl + shared) from the cloned source
-// instead of consuming prebuilt artifacts, when the tree is present.
+// Prefer a local Shizuku source checkout as a composite build when available.
+// Without that checkout, the pinned published artifacts in the version catalog
+// are used by the Android application.
 if (file("third_party/shizuku/api").exists()) {
     includeBuild("third_party/shizuku/api")
 }

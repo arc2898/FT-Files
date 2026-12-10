@@ -16,7 +16,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
+      # The project compiles against both Android 37.1 and 37.2 APIs.
+      # Do not request the retired SDK "tools" package: modern command-line
+      # tools are installed by setup-android itself.
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.1 platforms;android-37.2'
 
       - uses: gradle/actions/setup-gradle@v4
 
