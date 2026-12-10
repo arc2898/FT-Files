@@ -140,6 +140,9 @@ object LinuxDrives {
         return false
     }
 
+    internal fun isNetworkFileSystem(fileSystem: String): Boolean =
+        fileSystem in networkFileSystems
+
     internal fun displayIdentifier(drive: DriveInfo): String =
         if (drive.letter.isLetter()) drive.letterLabel else drive.rootLocator
 }
