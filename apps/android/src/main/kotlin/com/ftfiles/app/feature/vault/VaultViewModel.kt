@@ -130,7 +130,7 @@ class VaultViewModel(private val graph: AppGraph) : ViewModel() {
                 val input = graph.context.contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("Android could not open that file")
                 input.use { stream ->
-                    manager.importFile(name ?: uri.lastPathSegment ?: "Imported file", mime, stream, size)
+                    manager.importFile(name ?: uri.lastPathSegment ?: "Imported file", mime, stream)
                 }
                 withContext(Dispatchers.Main) {
                     _state.value = _state.value.copy(

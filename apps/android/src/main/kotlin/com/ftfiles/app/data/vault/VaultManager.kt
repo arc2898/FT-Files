@@ -1,7 +1,9 @@
 package com.ftfiles.app.data.vault
 
 import android.content.Context
+import android.util.AtomicFile
 import java.io.File
+import java.io.FilterInputStream
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -80,21 +82,23 @@ class VaultManager(private val context: Context) {
 
     suspend fun unlock(password: CharArray): List<VaultEntry> = withContext(Dispatchers.IO) {
         check(vaultExists) { "No vault exists" }
+        check(!isUnlocked) { "Vault is already unlocked" }
         readMeta()
         val keySalt = salt ?: throw IllegalStateException("Corrupt vault metadata")
         val key = VaultCrypto.deriveKey(password, keySalt, iterations)
         try {
             val manifestBytes = manifestFile.readBytes()
             val plain = VaultCrypto.decryptBytes(key, manifestBytes, VaultCrypto.MANIFEST_AAD)
+            val parsedEntries = parseManifest(String(plain, Charsets.UTF_8))
             unlockedKey = key
-            entries = parseManifest(String(plain, Charsets.UTF_8))
+            entries = parsedEntries
             entries
         } catch (e: AEADBadTagException) {
             VaultCrypto.wipe(key)
             throw VaultWrongPasswordException()
         } catch (e: Exception) {
             VaultCrypto.wipe(key)
-            throw VaultWrongPasswordException()
+            throw e
         }
     }
 
@@ -104,30 +108,41 @@ class VaultManager(private val context: Context) {
         entries = emptyList()
     }
 
-    suspend fun importFile(name: String, mimeType: String?, input: InputStream, plainSizeHint: Long): VaultEntry =
+    suspend fun importFile(name: String, mimeType: String?, input: InputStream): VaultEntry =
         withContext(Dispatchers.IO) {
             val key = unlockedKey ?: throw IllegalStateException("Vault is locked")
             val id = UUID.randomUUID().toString()
-            blobsDir.mkdirs()
-            val blob = File(blobsDir, "$id.ftv")
-            val plainBytes = FileOutputStream(blob).use { out ->
-                var counted = 0L
-                val counting = input
-                VaultCrypto.encryptStream(key, id, counting, out)
-                counted
+            check(blobsDir.exists() || blobsDir.mkdirs()) { "Cannot create the vault blob directory" }
+            val stagedBlob = File(blobsDir, ".$id.ftv.tmp")
+            val finalBlob = File(blobsDir, "$id.ftv")
+            val countingInput = CountingInputStream(input)
+
+            try {
+                FileOutputStream(stagedBlob).use { out ->
+                    VaultCrypto.encryptStream(key, id, countingInput, out)
+                    out.fd.sync()
+                }
+                key.ensureUsable()
+                val entry = VaultEntry(
+                    id = id,
+                    name = name,
+                    sizeBytes = countingInput.bytesRead,
+                    mimeType = mimeType,
+                    addedAtMillis = System.currentTimeMillis(),
+                )
+                check(stagedBlob.renameTo(finalBlob)) { "Cannot commit the encrypted vault blob" }
+                val nextEntries = entries + entry
+                try {
+                    writeManifestLocked(nextEntries)
+                } catch (failure: Exception) {
+                    finalBlob.delete()
+                    throw failure
+                }
+                entries = nextEntries
+                entry
+            } finally {
+                stagedBlob.delete()
             }
-            @Suppress("UNUSED_EXPRESSION")
-            plainBytes
-            val entry = VaultEntry(
-                id = id,
-                name = name,
-                sizeBytes = plainSizeHint.coerceAtLeast(0),
-                mimeType = mimeType,
-                addedAtMillis = System.currentTimeMillis(),
-            )
-            entries = entries + entry
-            writeManifestLocked()
-            entry
         }
 
     /**
@@ -160,9 +175,17 @@ class VaultManager(private val context: Context) {
 
     suspend fun deleteEntry(entry: VaultEntry) = withContext(Dispatchers.IO) {
         check(unlockedKey != null) { "Vault is locked" }
-        File(blobsDir, "${entry.id}.ftv").delete()
-        entries = entries.filterNot { it.id == entry.id }
-        writeManifestLocked()
+        val nextEntries = entries.filterNot { it.id == entry.id }
+        if (nextEntries.size == entries.size) return@withContext
+        // Commit the authenticated index first. If persistence fails, keep the
+        // encrypted blob referenced so the user can still export it.
+        writeManifestLocked(nextEntries)
+        entries = nextEntries
+
+        val blob = File(blobsDir, "${entry.id}.ftv")
+        if (blob.exists() && !blob.delete()) {
+            throw IOException("Entry was removed from the vault index, but its encrypted blob could not be deleted.")
+        }
     }
 
     private fun writeMeta() {
@@ -171,12 +194,7 @@ class VaultManager(private val context: Context) {
             .put("kdf", VaultCrypto.KDF_ALGORITHM)
             .put("iterations", iterations)
             .put("saltBase64", android.util.Base64.encodeToString(salt ?: ByteArray(0), android.util.Base64.NO_WRAP))
-        val tmp = File(storeDir, "meta.json.tmp")
-        tmp.writeText(meta.toString())
-        if (!tmp.renameTo(metaFile)) {
-            metaFile.writeText(meta.toString())
-            tmp.delete()
-        }
+        atomicWrite(metaFile, meta.toString().toByteArray(Charsets.UTF_8))
     }
 
     private fun readMeta() {
@@ -186,10 +204,10 @@ class VaultManager(private val context: Context) {
         salt = if (saltB64.isEmpty()) null else android.util.Base64.decode(saltB64, android.util.Base64.NO_WRAP)
     }
 
-    private fun writeManifestLocked() {
+    private fun writeManifestLocked(manifestEntries: List<VaultEntry> = entries) {
         val key = unlockedKey ?: throw IllegalStateException("Vault is locked")
         val arr = JSONArray()
-        entries.forEach { e ->
+        manifestEntries.forEach { e ->
             arr.put(
                 JSONObject()
                     .put("id", e.id)
@@ -201,11 +219,36 @@ class VaultManager(private val context: Context) {
         }
         val plain = JSONObject().put("version", 1).put("entries", arr).toString().toByteArray(Charsets.UTF_8)
         val cipherText = VaultCrypto.encryptBytes(key, plain, VaultCrypto.MANIFEST_AAD)
-        val tmp = File(storeDir, "manifest.enc.tmp")
-        tmp.writeBytes(cipherText)
-        if (!tmp.renameTo(manifestFile)) {
-            manifestFile.writeBytes(cipherText)
-            tmp.delete()
+        atomicWrite(manifestFile, cipherText)
+    }
+
+    private fun atomicWrite(destination: File, bytes: ByteArray) {
+        val atomicFile = AtomicFile(destination)
+        var stream: FileOutputStream? = null
+        try {
+            stream = atomicFile.startWrite()
+            stream.write(bytes)
+            atomicFile.finishWrite(stream)
+        } catch (failure: Exception) {
+            if (stream != null) atomicFile.failWrite(stream)
+            throw failure
+        }
+    }
+
+    private class CountingInputStream(input: InputStream) : FilterInputStream(input) {
+        var bytesRead: Long = 0L
+            private set
+
+        override fun read(): Int {
+            val value = super.read()
+            if (value >= 0) bytesRead++
+            return value
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val count = super.read(buffer, offset, length)
+            if (count > 0) bytesRead += count
+            return count
         }
     }
 

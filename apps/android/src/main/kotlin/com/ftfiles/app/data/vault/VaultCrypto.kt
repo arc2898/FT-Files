@@ -36,6 +36,11 @@ class VaultKey internal constructor(keyBytes: ByteArray) {
     }
 
     @Synchronized
+    internal fun ensureUsable() {
+        check(!wiped) { "Vault key was wiped while the operation was running" }
+    }
+
+    @Synchronized
     internal fun wipe() {
         Arrays.fill(material, 0)
         wiped = true
@@ -114,12 +119,15 @@ object VaultCrypto {
         var total = 0L
         var read: Int
         while (input.read(buffer).also { read = it } != -1) {
+            key.ensureUsable()
             val chunk = cipher.update(buffer, 0, read)
             if (chunk.isNotEmpty()) {
                 output.write(chunk)
                 total += chunk.size
             }
         }
+        key.ensureUsable()
+        key.ensureUsable()
         val finalChunk = cipher.doFinal()
         if (finalChunk.isNotEmpty()) {
             output.write(finalChunk)
@@ -147,6 +155,7 @@ object VaultCrypto {
         var total = 0L
         var read: Int
         while (input.read(buffer).also { read = it } != -1) {
+            key.ensureUsable()
             val chunk = cipher.update(buffer, 0, read)
             if (chunk.isNotEmpty()) {
                 output.write(chunk)
