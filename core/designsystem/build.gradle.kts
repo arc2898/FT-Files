@@ -34,5 +34,15 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
         }
+        androidMain.dependencies {
+            // Real backdrop-sampled Liquid Glass chrome (Android-only library).
+            implementation(libs.kyant.backdrop)
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        jvmTest.dependencies {
+            implementation(libs.junit)
+        }
     }
 }

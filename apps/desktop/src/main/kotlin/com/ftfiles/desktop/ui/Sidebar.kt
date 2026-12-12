@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +39,8 @@ import com.ftfiles.designsystem.icons.FtIcons
 import com.ftfiles.designsystem.theme.FtRadii
 import com.ftfiles.designsystem.theme.FtSpacing
 import com.ftfiles.desktop.storage.RawDisk
+import com.ftfiles.desktop.ui.common.chooseDirectory
+import com.ftfiles.desktop.ui.common.glassSurface
 
 /**
  * Finder-inspired sidebar: quiet grouping, one accent, compact rows.
@@ -48,7 +53,7 @@ fun DesktopSidebar(app: AppState, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .background(scheme.surface)
+            .glassSurface()
             .padding(horizontal = FtSpacing.xs, vertical = FtSpacing.md),
     ) {
         Row(
@@ -72,81 +77,124 @@ fun DesktopSidebar(app: AppState, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(FtSpacing.sm))
 
+        var collapsedSections by remember { mutableStateOf(setOf<String>()) }
+        fun toggle(section: String) {
+            collapsedSections = if (section in collapsedSections) collapsedSections - section else collapsedSections + section
+        }
+
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            item { SectionLabel("Favorites") }
-            val favorites = (favoritePaths + app.quickAccess.map { it.second.absolutePath })
-                .distinct()
-                .map { java.io.File(it) }
-                .filter { it.isDirectory }
-            if (favorites.isEmpty()) {
-                item { HintRow("No favorite folders yet") }
-            }
-            items(favorites.size) { index ->
-                val folder = favorites[index]
+            item {
                 SidebarRow(
-                    icon = favoriteIcon(folder.name),
-                    label = folder.name,
-                    selected = app.page is Page.Explorer && app.explorer.currentPath == folder.absolutePath,
-                    onClick = { app.openLocation(folder.absolutePath) },
+                    icon = FtIcons.Home,
+                    label = "Home",
+                    selected = app.page is Page.Home,
+                    onClick = { app.navigate(Page.Home) },
                 )
             }
 
-            item { SectionLabel("Locations") }
-            if (app.drivesLoading && app.drives.isEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = FtSpacing.sm, vertical = FtSpacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp, color = scheme.primary)
-                        Spacer(Modifier.width(FtSpacing.xs))
-                        Text("Reading drives…", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-                    }
+            if ("quickaccess" !in app.settings.sidebarHidden) item { SectionLabel("Quick Access", collapsed = "quickaccess" in collapsedSections) { toggle("quickaccess") } }
+            if ("quickaccess" !in collapsedSections && "quickaccess" !in app.settings.sidebarHidden) {
+                items(app.quickAccess.size) { index ->
+                    val (label, folder) = app.quickAccess[index]
+                    SidebarRow(
+                        icon = favoriteIcon(label),
+                        label = label,
+                        selected = app.page is Page.Explorer && app.explorer.currentPath == folder.absolutePath,
+                        onClick = { app.openLocation(folder.absolutePath) },
+                    )
                 }
             }
-            items(app.drives.size) { index ->
-                val drive = app.drives[index]
-                DriveSidebarRow(
-                    drive = drive,
-                    selected = app.page is Page.Explorer && app.explorer.currentPath.startsWith(drive.rootLocator),
-                    onClick = { app.openLocation(drive.rootLocator) },
-                )
+
+            if ("favorites" !in app.settings.sidebarHidden) item { SectionLabel("Favorites", collapsed = "favorites" in collapsedSections) { toggle("favorites") } }
+            val favorites = favoritePaths.map { java.io.File(it) }.filter { it.isDirectory }
+            if ("favorites" !in collapsedSections && "favorites" !in app.settings.sidebarHidden) {
+                if (favorites.isEmpty()) {
+                    item { HintRow("No pinned folders yet") }
+                }
+                items(favorites.size) { index ->
+                    val folder = favorites[index]
+                    SidebarRow(
+                        icon = favoriteIcon(folder.name),
+                        label = folder.name,
+                        selected = app.page is Page.Explorer && app.explorer.currentPath == folder.absolutePath,
+                        onClick = { app.openLocation(folder.absolutePath) },
+                    )
+                }
+                item {
+                    SidebarRow(
+                        icon = FtIcons.Plus,
+                        label = "Add folder…",
+                        selected = false,
+                        onClick = {
+                            chooseDirectory("Pin a folder to the sidebar")?.let { app.places.toggleFavorite(it.absolutePath) }
+                        },
+                    )
+                }
             }
 
-            item { SectionLabel("Tools") }
-            item {
-                SidebarRow(
-                    icon = FtIcons.Usb,
-                    label = ToolPage.USB_CENTER.title,
-                    selected = (app.page as? Page.Tool)?.tool == ToolPage.USB_CENTER,
-                    onClick = { app.navigate(Page.Tool(ToolPage.USB_CENTER)) },
-                )
-            }
-            item {
-                SidebarRow(
-                    icon = FtIcons.Partition,
-                    label = ToolPage.PARTITIONS.title,
-                    selected = (app.page as? Page.Tool)?.tool == ToolPage.PARTITIONS,
-                    onClick = { app.navigate(Page.Tool(ToolPage.PARTITIONS)) },
-                )
-            }
-            item {
-                SidebarRow(
-                    icon = FtIcons.Archive,
-                    label = ToolPage.ARCHIVES.title,
-                    selected = (app.page as? Page.Tool)?.tool == ToolPage.ARCHIVES,
-                    onClick = { app.navigate(Page.Tool(ToolPage.ARCHIVES)) },
-                )
+            if ("locations" !in app.settings.sidebarHidden) item { SectionLabel("Locations", collapsed = "locations" in collapsedSections) { toggle("locations") } }
+            if ("locations" !in collapsedSections && "locations" !in app.settings.sidebarHidden) {
+                if (app.drivesLoading && app.drives.isEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = FtSpacing.sm, vertical = FtSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp, color = scheme.primary)
+                            Spacer(Modifier.width(FtSpacing.xs))
+                            Text("Reading drives…", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                items(app.drives.size) { index ->
+                    val drive = app.drives[index]
+                    DriveSidebarRow(
+                        drive = drive,
+                        selected = app.page is Page.Explorer && app.explorer.currentPath.startsWith(drive.rootLocator),
+                        onClick = { app.openLocation(drive.rootLocator) },
+                    )
+                }
+                items(app.efiPartitions.size) { index ->
+                    val esp = app.efiPartitions[index]
+                    val letter = esp.driveLetter
+                    SidebarRow(
+                        icon = FtIcons.Shield,
+                        label = if (letter != null) "EFI System ($letter:)" else "EFI System · not mounted",
+                        selected = letter != null && app.page is Page.Explorer &&
+                            app.explorer.currentPath.startsWith("$letter:\\"),
+                        onClick = {
+                            if (letter != null) app.openLocation("$letter:\\") else app.mountEfi(esp)
+                        },
+                        trailing = {
+                            Text(
+                                if (letter != null) "Unmount" else "Mount",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        if (letter != null) app.unmountEfi(esp) else app.mountEfi(esp)
+                                    }
+                                    .padding(horizontal = FtSpacing.xs, vertical = 3.dp),
+                            )
+                        },
+                    )
+                }
+                if (app.efiLoading && app.efiPartitions.isEmpty()) {
+                    item { HintRow("Checking EFI partitions…") }
+                }
             }
 
-            item { SectionLabel("Library") }
-            item {
-                SidebarRow(
-                    icon = FtIcons.Lock,
-                    label = "Shadow Vault",
-                    selected = app.page is Page.Vault,
-                    onClick = { app.navigate(Page.Vault) },
-                )
+            if ("library" !in app.settings.sidebarHidden) item { SectionLabel("Library", collapsed = "library" in collapsedSections) { toggle("library") } }
+            if ("library" !in collapsedSections && "library" !in app.settings.sidebarHidden) {
+                item {
+                    SidebarRow(
+                        icon = FtIcons.Lock,
+                        label = "Shadow Vault",
+                        selected = app.page is Page.Vault,
+                        onClick = { app.navigate(Page.Vault) },
+                    )
+                }
             }
         }
 
@@ -163,14 +211,30 @@ fun DesktopSidebar(app: AppState, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = FtSpacing.sm, top = FtSpacing.md, bottom = FtSpacing.xxs),
-    )
+private fun SectionLabel(text: String, collapsed: Boolean? = null, onToggle: (() -> Unit)? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
+            .padding(start = FtSpacing.sm, end = FtSpacing.sm, top = FtSpacing.md, bottom = FtSpacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        if (collapsed != null) {
+            Icon(
+                if (collapsed) FtIcons.ChevronRight else FtIcons.ChevronDown,
+                contentDescription = if (collapsed) "Expand $text" else "Collapse $text",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(12.dp),
+            )
+        }
+    }
 }
 
 @Composable

@@ -15,12 +15,21 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 data class DesktopSettingsState(
     val themeMode: FtThemeMode = FtThemeMode.SYSTEM,
-    val accent: FtAccent = FtAccent.PORCELAIN,
+    val accent: FtAccent = FtAccent.MACOS,
+    val customAccentHue: Float = 218f,
+    /** HSV value (brightness) for the CUSTOM accent, 0.12..1. */
+    val customAccentBrightness: Float = 0.92f,
     val fullEffects: Boolean = true,
     val showHiddenFiles: Boolean = false,
     val confirmDelete: Boolean = true,
     val compactRows: Boolean = false,
     val animationsEnabled: Boolean = true,
+    val accentGradient: Boolean = true,
+    val backgroundImagePath: String? = null,
+    /** Sidebar sections the user chose to hide: "quickaccess", "favorites", "locations", "library". */
+    val sidebarHidden: Set<String> = emptySet(),
+    /** Explorer layout: LIST, GRID or COLUMNS. */
+    val explorerViewMode: String = "LIST",
 )
 
 class DesktopSettingsStore(
@@ -41,12 +50,18 @@ class DesktopSettingsStore(
             val props = Properties().apply { file.inputStream().use { load(it) } }
             DesktopSettingsState(
                 themeMode = props.getProperty("themeMode")?.let { runCatching { FtThemeMode.valueOf(it) }.getOrNull() } ?: FtThemeMode.SYSTEM,
-                accent = props.getProperty("accent")?.let { runCatching { FtAccent.valueOf(it) }.getOrNull() } ?: FtAccent.PORCELAIN,
+                accent = props.getProperty("accent")?.let { runCatching { FtAccent.valueOf(it) }.getOrNull() } ?: FtAccent.MACOS,
+                customAccentHue = props.getProperty("customAccentHue")?.toFloatOrNull()?.takeIf { it.isFinite() }?.mod(360f) ?: 218f,
+                customAccentBrightness = props.getProperty("customAccentBrightness")?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.12f, 1f) ?: 0.92f,
                 fullEffects = props.getProperty("fullEffects")?.toBooleanStrictOrNull() ?: true,
                 showHiddenFiles = props.getProperty("showHiddenFiles")?.toBooleanStrictOrNull() ?: false,
                 confirmDelete = props.getProperty("confirmDelete")?.toBooleanStrictOrNull() ?: true,
                 compactRows = props.getProperty("compactRows")?.toBooleanStrictOrNull() ?: false,
                 animationsEnabled = props.getProperty("animationsEnabled")?.toBooleanStrictOrNull() ?: true,
+                accentGradient = props.getProperty("accentGradient")?.toBooleanStrictOrNull() ?: true,
+                backgroundImagePath = props.getProperty("backgroundImagePath")?.takeIf { it.isNotBlank() },
+                sidebarHidden = props.getProperty("sidebarHidden")?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
+                explorerViewMode = props.getProperty("explorerViewMode")?.uppercase()?.takeIf { it in setOf("LIST", "GRID", "COLUMNS") } ?: "LIST",
             )
         } catch (_: Exception) {
             DesktopSettingsState()
@@ -59,11 +74,17 @@ class DesktopSettingsStore(
             val props = Properties().apply {
                 setProperty("themeMode", state.themeMode.name)
                 setProperty("accent", state.accent.name)
+                setProperty("customAccentHue", state.customAccentHue.toString())
+                setProperty("customAccentBrightness", state.customAccentBrightness.toString())
                 setProperty("fullEffects", state.fullEffects.toString())
                 setProperty("showHiddenFiles", state.showHiddenFiles.toString())
                 setProperty("confirmDelete", state.confirmDelete.toString())
                 setProperty("compactRows", state.compactRows.toString())
                 setProperty("animationsEnabled", state.animationsEnabled.toString())
+                setProperty("accentGradient", state.accentGradient.toString())
+                setProperty("backgroundImagePath", state.backgroundImagePath.orEmpty())
+                setProperty("sidebarHidden", state.sidebarHidden.joinToString(","))
+                setProperty("explorerViewMode", state.explorerViewMode)
             }
             file.outputStream().use { props.store(it, "FT-Files desktop settings") }
         } catch (_: Exception) {

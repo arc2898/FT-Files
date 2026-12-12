@@ -53,7 +53,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ftfiles.app.data.AppGraph
-import com.ftfiles.app.data.FtDefaultView
 import com.ftfiles.app.data.FtSettings
 import com.ftfiles.app.data.FtSortMode
 import com.ftfiles.app.data.googledrive.parseGoogleOAuthRedirect
@@ -93,7 +92,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settingsRepository.settingsState.collectAsStateWithLifecycle()
-    val history by graph.historyRepository.state.collectAsStateWithLifecycle()
     val driveAccounts by graph.googleDriveAccounts.accounts.collectAsStateWithLifecycle()
     var shizukuLabel by remember { mutableStateOf(com.ftfiles.storage.ShizukuSupport.stateLabel(context)) }
     DisposableEffect(Unit) {
@@ -107,7 +105,6 @@ fun SettingsScreen(
     var showDriveAdd by remember { mutableStateOf(false) }
     var driveSyncDialogOpen by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
-    var sortDialogOpen by remember { mutableStateOf(false) }
     var autoLockDialogOpen by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
 
@@ -152,25 +149,52 @@ fun SettingsScreen(
                         Spacer(Modifier.height(FtSpacing.md))
                         Text("Accent", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                         Spacer(Modifier.height(FtSpacing.sm))
+                        Text("Choose any hue from the full rainbow.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        Spacer(Modifier.height(FtSpacing.sm))
+                        val hueChoices = remember { (0 until 36).map { index -> index * 10f } }
+                        val customHue = if (current.customAccentHue.isFinite()) current.customAccentHue.mod(360f) else 218f
+                        hueChoices.chunked(6).forEach { hueRow ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.xs), modifier = Modifier.fillMaxWidth()) {
+                                hueRow.forEach { hue ->
+                                    val selected = current.accent == FtAccent.CUSTOM && kotlin.math.abs(customHue - hue) < 5f
+                                    val swatchColor = androidx.compose.ui.graphics.Color.hsv(hue, 0.78f, 0.92f)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(percent = 50))
+                                            .background(swatchColor)
+                                            .border(if (selected) 2.dp else 0.dp, scheme.onSurface.copy(alpha = 0.65f), RoundedCornerShape(percent = 50))
+                                            .clickable {
+                                                update { it.copy(accent = FtAccent.CUSTOM, customAccentHue = hue) }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) Icon(FtIcons.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(FtSpacing.xs))
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                            FtAccent.entries.forEach { accent ->
+                            FtAccent.entries.filter { it != FtAccent.CUSTOM }.forEach { accent ->
                                 val selected = current.accent == accent
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(
-                                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(percent = 50)).background(accent.lightPrimary)
+                                        modifier = Modifier.size(34.dp).clip(RoundedCornerShape(percent = 50)).background(accent.lightPrimary)
                                             .border(if (selected) 2.dp else 0.dp, scheme.onSurface.copy(alpha = 0.5f), RoundedCornerShape(percent = 50))
                                             .clickable { update { it.copy(accent = accent) } },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        if (selected) Icon(FtIcons.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(20.dp))
+                                        if (selected) Icon(FtIcons.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
                                     }
-                                    Text(accent.label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                                    Text(accent.label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1)
                                 }
                             }
                         }
                     }
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtSwitchRow(icon = FtIcons.Sliders, title = "Full effects", detail = "Translucent glass dock and shadows (reduced = more opaque)", checked = current.fullEffects, onCheckedChange = { v -> update { it.copy(fullEffects = v) } })
+                    FtSwitchRow(icon = FtIcons.Sliders, title = "Full effects", detail = "Animated shadows and highlights; dock opacity has its own slider", checked = current.fullEffects, onCheckedChange = { v -> update { it.copy(fullEffects = v) } })
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                     Column(modifier = Modifier.padding(FtSpacing.md)) {
                         Text("Dock behaviour", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
@@ -222,6 +246,38 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                     Column(modifier = Modifier.padding(FtSpacing.md)) {
+                        Text("Transition style", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                        Spacer(Modifier.height(FtSpacing.sm))
+                        SegmentedRow(
+                            options = com.ftfiles.app.data.FtTransitionStyle.entries.map { it.label },
+                            selectedIndex = current.transitionStyle.ordinal,
+                            onSelect = { index ->
+                                val style = com.ftfiles.app.data.FtTransitionStyle.entries[index]
+                                update { it.copy(transitionStyle = style) }
+                            },
+                        )
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    Column(modifier = Modifier.padding(FtSpacing.md)) {
+                        Text("Dock style", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                        Spacer(Modifier.height(FtSpacing.xxs))
+                        Text(
+                            "Changes hairline, highlight and shadow treatment. Backdrop blur is not claimed on standard Compose.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(FtSpacing.sm))
+                        SegmentedRow(
+                            options = com.ftfiles.app.data.FtDockStyle.entries.map { it.label },
+                            selectedIndex = current.dockStyle.ordinal,
+                            onSelect = { index ->
+                                val style = com.ftfiles.app.data.FtDockStyle.entries[index]
+                                update { it.copy(dockStyle = style) }
+                            },
+                        )
+                    }
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
+                    Column(modifier = Modifier.padding(FtSpacing.md)) {
                         Text("Language", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
                         Spacer(Modifier.height(FtSpacing.xxs))
                         Text(
@@ -246,52 +302,18 @@ fun SettingsScreen(
                     FtNavRow(
                         icon = FtIcons.Folder,
                         title = "Icon pack",
-                        detail = "FT Line (built-in) — declarative packs arrive in Milestone 7",
-                        value = "FT Line",
+                        detail = "FT Line + verified online packs · FT Classic available",
+                        value = if (current.activeIconPackId.isBlank()) "FT Line" else current.activeIconPackId,
                         onClick = onOpenPlugins,
                     )
                 }
             }
 
             item {
-                FtSectionHeader(title = "File Management")
+                FtSectionHeader(title = "Safety")
                 Spacer(Modifier.height(FtSpacing.sm))
                 FtGroupCard {
-                    Column(modifier = Modifier.padding(FtSpacing.md)) {
-                        Text("Default view", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-                        Spacer(Modifier.height(FtSpacing.sm))
-                        SegmentedRow(
-                            options = listOf("List", "Grid"),
-                            selectedIndex = if (current.defaultView == FtDefaultView.GRID) 1 else 0,
-                            onSelect = { index -> update { it.copy(defaultView = FtDefaultView.entries[index]) } },
-                        )
-                    }
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtNavRow(
-                        icon = FtIcons.Sort,
-                        title = "Default sorting",
-                        value = current.defaultSort.label.substringBefore(" ·"),
-                        onClick = { sortDialogOpen = true },
-                    )
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtSwitchRow(icon = FtIcons.Document, title = "Show hidden files", detail = "Files and folders whose name starts with a dot", checked = current.showHiddenFiles, onCheckedChange = { v -> update { it.copy(showHiddenFiles = v) } })
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
                     FtSwitchRow(icon = FtIcons.Warning, title = "Confirm before deleting", checked = current.confirmDelete, onCheckedChange = { v -> update { it.copy(confirmDelete = v) } })
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.55f))
-                    FtNavRow(
-                        icon = FtIcons.Clock,
-                        title = "Recent history",
-                        detail = "${history.recent.size} file(s) recorded on this device",
-                        value = if (history.recent.isEmpty()) "Empty" else "Clear",
-                        onClick = if (history.recent.isEmpty()) null else {
-                            {
-                                scope.launch {
-                                    graph.historyRepository.clearRecent()
-                                    snackbarHostState.showSnackbar("Recent history cleared")
-                                }
-                            }
-                        },
-                    )
                 }
             }
 
@@ -498,34 +520,6 @@ fun SettingsScreen(
             }
         }
         SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = FtSpacing.xxl))
-    }
-
-    if (sortDialogOpen) {
-        AlertDialog(
-            onDismissRequest = { sortDialogOpen = false },
-            title = { Text("Default sorting") },
-            text = {
-                Column {
-                    FtSortMode.entries.forEach { mode ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(FtRadii.control))
-                                .clickable {
-                                    update { it.copy(defaultSort = mode) }
-                                    sortDialogOpen = false
-                                }
-                                .padding(FtSpacing.md),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(mode.label, style = MaterialTheme.typography.bodyLarge, color = if (mode == current.defaultSort) scheme.primary else scheme.onSurface, modifier = Modifier.weight(1f))
-                            if (mode == current.defaultSort) {
-                                Icon(FtIcons.Check, contentDescription = "Selected", tint = scheme.primary, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { sortDialogOpen = false }) { Text("Close") } },
-        )
     }
 
     if (autoLockDialogOpen) {

@@ -1,12 +1,17 @@
 package com.ftfiles.designsystem.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,15 +22,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,23 +76,29 @@ fun FtGlassSurface(
     fullEffects: Boolean = true,
     contentAlignment: Alignment = Alignment.Center,
     interactive: Boolean = false,
-    /** Surface alpha; 0f = fully transparent shell, content (icons) still drawn. Default keeps previous 72%/96%. */
+    /** Background alpha; 0f = transparent background, content still drawn. Default keeps previous 72%/96%. */
     surfaceAlpha: Float? = null,
-    /** Rendering style hook (Glass/Frosted/Glow/Bubble) applied to border + highlights + shadow. */
+    /** Rendering style (Glass/Frosted/Glow/Bubble) applied to border + highlights + shadow. */
     style: FtGlassStyle = FtGlassStyle.GLASS,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val alpha = (surfaceAlpha ?: if (fullEffects) FtGlass.SURFACE_ALPHA_FULL else FtGlass.SURFACE_ALPHA_REDUCED).coerceIn(0f, 1f)
+    val requestedAlpha = surfaceAlpha ?: if (fullEffects) FtGlass.SURFACE_ALPHA_FULL else FtGlass.SURFACE_ALPHA_REDUCED
+    val alpha = if (requestedAlpha.isFinite()) requestedAlpha.coerceIn(0f, 1f) else FtGlass.SURFACE_ALPHA_FULL
     val surfaceColor = scheme.surface.copy(alpha = alpha)
     // Reflection physics: a specular highlight follows the pointer and the
     // surface springs down on press — light-reactive glass, no fake blur.
     var pointerOffset by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var pressed by remember { mutableStateOf(false) }
-    val pressScale by animateFloatAsState(
-        targetValue = if (interactive && pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "glassPress",
+    val pressScaleX by animateFloatAsState(
+        targetValue = if (interactive && pressed) FtDockMotion.SquashScaleX else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "glassPressX",
+    )
+    val pressScaleY by animateFloatAsState(
+        targetValue = if (interactive && pressed) FtDockMotion.SquashScaleY else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "glassPressY",
     )
     val interactiveModifier = if (interactive) {
         Modifier.pointerInput(Unit) {
@@ -97,12 +114,23 @@ fun FtGlassSurface(
     } else {
         Modifier
     }
-    val pressedBorder = if (interactive && pressed) 0.30f else FtGlass.BORDER_ALPHA
     val styleBorderBoost = when (style) {
         FtGlassStyle.GLASS -> 0f
         FtGlassStyle.FROSTED -> 0.06f
         FtGlassStyle.GLOW -> 0.10f
         FtGlassStyle.BUBBLE -> 0.08f
+    }
+    val styleHighlightColor = when (style) {
+        FtGlassStyle.GLASS -> Color.White
+        FtGlassStyle.FROSTED -> scheme.onSurface.copy(alpha = 1f)
+        FtGlassStyle.GLOW -> scheme.primary
+        FtGlassStyle.BUBBLE -> Color.White
+    }
+    val styleHighlightAlpha = when (style) {
+        FtGlassStyle.GLASS -> if (fullEffects) 0.16f else 0.05f
+        FtGlassStyle.FROSTED -> if (fullEffects) 0.12f else 0.04f
+        FtGlassStyle.GLOW -> if (fullEffects) 0.24f else 0.08f
+        FtGlassStyle.BUBBLE -> if (fullEffects) 0.22f else 0.07f
     }
     val borderColor = if (interactive && pressed) {
         scheme.onSurface.copy(alpha = 0.22f + styleBorderBoost)
@@ -119,9 +147,9 @@ fun FtGlassSurface(
     Box(
         modifier = modifier
             .then(interactiveModifier)
-            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .graphicsLayer { scaleX = pressScaleX; scaleY = pressScaleY }
             .shadow(
-                elevation = shadowBase + shadowBoost,
+                elevation = (shadowBase + shadowBoost).coerceAtLeast(0.dp),
                 shape = shape,
                 ambientColor = Color.Black.copy(alpha = 0.10f),
                 spotColor = when (style) {
@@ -142,7 +170,7 @@ fun FtGlassSurface(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (fullEffects) 0.16f else 0.05f),
+                            styleHighlightColor.copy(alpha = styleHighlightAlpha),
                             Color.Transparent,
                         ),
                     ),
@@ -157,7 +185,7 @@ fun FtGlassSurface(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (pressed) 0.30f else 0.16f),
+                                styleHighlightColor.copy(alpha = if (pressed) 0.30f else 0.16f),
                                 Color.Transparent,
                             ),
                             center = centre,
@@ -185,75 +213,173 @@ fun FtGlassDock(
     showLabels: Boolean = true,
     fullEffects: Boolean = true,
     hapticsEnabled: Boolean = true,
+    surfaceAlpha: Float? = null,
+    style: FtGlassStyle = FtGlassStyle.GLASS,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    FtGlassSurface(
-        modifier = modifier,
-        shape = RoundedCornerShape(percent = 50),
-        fullEffects = fullEffects,
-        interactive = true,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = FtSpacing.xs, vertical = FtSpacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(FtSpacing.xxs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEach { item ->
-                val selected = item.id == selectedId
-                val tint by animateColorAsState(
-                    targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                    label = "dockTint",
-                )
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) scheme.primary.copy(alpha = 0.16f) else Color.Transparent,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                    label = "dockPill",
-                )
-                val scale by animateFloatAsState(
-                    targetValue = if (selected) 1.08f else 1f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                    label = "dockScale",
-                )
-                Column(
-                    modifier = Modifier
-                        .graphicsLayer { scaleX = scale; scaleY = scale }
-                        .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(pillColor)
-                        .clickable(role = Role.Tab) {
-                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(item)
-                        }
-                        .semantics {
-                            contentDescription = item.label
-                            this.selected = selected
-                            role = Role.Tab
-                        }
-                        .padding(horizontal = FtSpacing.md, vertical = FtSpacing.xs),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = null,
-                        tint = tint,
-                        modifier = Modifier.size(23.dp),
-                    )
-                    if (showLabels) {
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tint,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
+    val shape = RoundedCornerShape(percent = 50)
+
+    val scrollState = rememberScrollState()
+    val scrollScope = rememberCoroutineScope()
+    val flingScaleX = remember { Animatable(1f) }
+    val flingScaleY = remember { Animatable(1f) }
+
+    fun triggerFlingPulse() {
+        if (!fullEffects) return
+        scrollScope.launch {
+            flingScaleX.stop()
+            flingScaleX.animateTo(
+                FtDockMotion.FlingSquashScaleX,
+                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+            )
+            flingScaleX.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+        }
+        scrollScope.launch {
+            flingScaleY.stop()
+            flingScaleY.animateTo(
+                FtDockMotion.FlingSquashScaleY,
+                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh),
+            )
+            flingScaleY.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+        }
+    }
+
+    LaunchedEffect(scrollState, fullEffects) {
+        var wasScrolling = false
+        androidx.compose.runtime.snapshotFlow { scrollState.isScrollInProgress }.collect { scrolling ->
+            if (wasScrolling && !scrolling) triggerFlingPulse()
+            wasScrolling = scrolling
+        }
+    }
+
+    @Composable
+    fun DockItem(item: FtDockItem, index: Int) {
+        val selected = item.id == selectedId
+        val interactionSource = remember(item.id) { MutableInteractionSource() }
+        val itemPressed by interactionSource.collectIsPressedAsState()
+        val tint by animateColorAsState(
+            targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            label = "dockTint",
+        )
+        val pillColor by animateColorAsState(
+            targetValue = if (selected) scheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            label = "dockPill",
+        )
+        val selectedScale by animateFloatAsState(
+            targetValue = if (selected) FtDockMotion.ExaggeratedSelectionScale else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "dockScale",
+        )
+        val reveal = remember(item.id) { Animatable(if (fullEffects) FtDockMotion.EntranceScale else 1f) }
+        val pressScaleX = remember(item.id) { Animatable(1f) }
+        val pressScaleY = remember(item.id) { Animatable(1f) }
+        var pressWasDown by remember(item.id) { mutableStateOf(false) }
+
+        LaunchedEffect(item.id, fullEffects) {
+            reveal.snapTo(if (fullEffects) FtDockMotion.EntranceScale else 1f)
+            if (fullEffects) {
+                delay(FtDockMotion.staggerDelayMillis(index))
+                reveal.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+            } else {
+                reveal.snapTo(1f)
+            }
+        }
+
+        LaunchedEffect(itemPressed, fullEffects) {
+            if (itemPressed) {
+                pressWasDown = true
+                pressScaleX.stop(); pressScaleY.stop()
+                coroutineScope {
+                    launch { pressScaleX.animateTo(FtDockMotion.SquashScaleX, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)) }
+                    launch { pressScaleY.animateTo(FtDockMotion.SquashScaleY, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)) }
+                }
+            } else if (pressWasDown) {
+                pressWasDown = false
+                pressScaleX.stop(); pressScaleY.stop()
+                coroutineScope {
+                    launch {
+                        if (fullEffects) pressScaleX.animateTo(FtDockMotion.StretchScaleX, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh))
+                        pressScaleX.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                    }
+                    launch {
+                        if (fullEffects) pressScaleY.animateTo(FtDockMotion.StretchScaleY, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh))
+                        pressScaleY.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
                     }
                 }
+            } else {
+                pressScaleX.snapTo(1f); pressScaleY.snapTo(1f)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .graphicsLayer {
+                    val revealScale = reveal.value
+                    scaleX = revealScale * selectedScale * pressScaleX.value
+                    scaleY = revealScale * selectedScale * pressScaleY.value
+                    alpha = reveal.value.coerceIn(0f, 1.15f)
+                    translationY = (1f - revealScale) * 14f
+                }
+                .heightIn(min = 52.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(pillColor)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Tab,
+                ) {
+                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelect(item)
+                }
+                .semantics {
+                    contentDescription = item.label
+                    this.selected = selected
+                    role = Role.Tab
+                }
+                .padding(horizontal = FtSpacing.md, vertical = FtSpacing.xs),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(imageVector = item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(23.dp))
+            if (showLabels) {
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tint,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
             }
         }
     }
+
+    @Composable
+    fun DockContent() {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = FtSpacing.xs, vertical = FtSpacing.xs)
+                .horizontalScroll(scrollState, flingBehavior = ScrollableDefaults.flingBehavior()),
+            horizontalArrangement = Arrangement.spacedBy(FtSpacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { items.forEachIndexed { index, item -> DockItem(item, index) } }
+    }
+
+    val flungModifier = modifier.graphicsLayer {
+        scaleX = flingScaleX.value
+        scaleY = flingScaleY.value
+    }
+
+    FtGlassSurface(
+        modifier = flungModifier,
+        shape = shape,
+        fullEffects = fullEffects,
+        interactive = true,
+        surfaceAlpha = surfaceAlpha,
+        style = style,
+    ) { DockContent() }
 }
 
 /**
@@ -269,9 +395,14 @@ fun FtCompressedPill(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     fullEffects: Boolean = true,
+    surfaceAlpha: Float? = null,
+    style: FtGlassStyle = FtGlassStyle.GLASS,
 ) {
     val scheme = MaterialTheme.colorScheme
-    FtGlassSurface(modifier = modifier, shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects, interactive = true) {
+    val shape = RoundedCornerShape(percent = 50)
+
+    @Composable
+    fun PillContent() {
         Row(
             modifier = Modifier.padding(horizontal = FtSpacing.sm, vertical = FtSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -305,6 +436,8 @@ fun FtCompressedPill(
             }
         }
     }
+
+    FtGlassSurface(modifier = modifier, shape = shape, fullEffects = fullEffects, interactive = true, surfaceAlpha = surfaceAlpha, style = style) { PillContent() }
 }
 
 /**
@@ -320,40 +453,36 @@ fun FtMinimalDock(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     fullEffects: Boolean = true,
+    surfaceAlpha: Float? = null,
+    style: FtGlassStyle = FtGlassStyle.GLASS,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(percent = 50)
+
+    @Composable
+    fun CircleGlass(onClick: () -> Unit, description: String, icon: ImageVector, tint: Color) {
+        @Composable
+        fun CircleContent() {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp)) }
+        }
+        FtGlassSurface(shape = shape, fullEffects = fullEffects, interactive = true, surfaceAlpha = surfaceAlpha, style = style) { CircleContent() }
+    }
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FtGlassSurface(shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects, interactive = true) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .clickable(role = Role.Button, onClick = onCurrentClick)
-                    .semantics { contentDescription = "$currentLabel. Open page switcher." },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(currentIcon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(25.dp))
-            }
-        }
-        FtGlassSurface(shape = RoundedCornerShape(percent = 50), fullEffects = fullEffects, interactive = true) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .clickable(role = Role.Button, onClick = onOpenSettings)
-                    .semantics { contentDescription = "Settings" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(com.ftfiles.designsystem.icons.FtIcons.Sliders, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(25.dp))
-            }
-        }
+        CircleGlass(onCurrentClick, "$currentLabel. Open page switcher.", currentIcon, scheme.primary)
+        CircleGlass(onOpenSettings, "Settings", com.ftfiles.designsystem.icons.FtIcons.Sliders, scheme.onSurface)
     }
-    @Suppress("UNUSED_EXPRESSION")
-    scheme
 }
 
 enum class FtGlassStyle { GLASS, FROSTED, GLOW, BUBBLE }

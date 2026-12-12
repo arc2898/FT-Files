@@ -96,9 +96,40 @@ Desktop icon sources are pluggable:
 
 - Windows shell icons for real file types (`FileSystemView.getSystemIcon`),
 - the built-in FT Line set,
-- Mac-style icon packs installed through the existing plugin system.
+- verified online declarative packs registered through `FtIconRegistry`, including
+  original **FT Classic** (`plugins/packs/ft-classic.zip` + checksum + HTTPS),
+- Mac-style icon packs installed through the existing plugin system if verified.
 
-Apple's own icon artwork is proprietary and is never bundled.
+No proprietary Apple artwork or downloaded code is bundled. Android
+`LauncherIconSwitcher` changes a real system launcher alias for FT Classic on
+Android; Windows title/window icon replacement and `.exe` icon rebuilding are
+separate packaging steps, not silently claimed. **FT Classic** currently remaps
+shared icons consumed by FtIconRegistry; not every legacy call site has been
+migrated.
+
+## Shared accent + customization checkpoint (0.5.0)
+
+- `FtAccent.CUSTOM`, `customAccentHue`, `FtTheme(customAccentHue=...)`, full
+  rainbow + presets are shared. Android persistence key `CUSTOM_ACCENT_HUE`;
+  Desktop `customAccentHue`; `customAccentHue` clamps `0..360`, invalid hue
+  falls back safely; on-primary contrast; preset accents retained.
+- `FtSettings` Android-only fields are not leaked into Desktop. Desktop
+  `DesktopSettingsState` mirrors only what it uses; no Android `DataStore`.
+- Shared `FtGlassSurface` + Kyant Backdrop `FtLiquidGlassSurface` are
+  **Android** in `core:designsystem`, while `apps:desktop` excludes `Glass.kt`
+  + `LiquidGlass.kt`; `apps:desktop` uses own `glassSurface`, transparent
+  backdrop + real wallpaper. No Kyant Android artifact added to Windows.
+  **Transparent Dock + squash/stretch/stagger/fling + skeleton + Doherty**
+  currently target shared `FtGlassDock` on Android; Windows parity requires a
+  separate verified Compose Desktop implementation, not fake reuse. `FtSkeleton`
+  + `FtSkeletonScreen` are shared components; Android + Desktop compilation and
+  rendering remain to be verified.
+- Private Folder in Android Tools is app-private; no private-folder claim for
+  Windows in this checkpoint. Windows `FileStorageProvider`, real drives,
+  confirm-before-delete remain separate.
+- Sidebar Archives removed from Android; any direct `archives` routes are not
+  Windows parity claims. Tools simplification does not rename/remove concurrent
+  Desktop ArchiveManager changes without separate verification.
 
 ## Known limits (honest)
 

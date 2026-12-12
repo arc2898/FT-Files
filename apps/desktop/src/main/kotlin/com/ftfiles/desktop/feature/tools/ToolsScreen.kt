@@ -56,10 +56,10 @@ fun ToolsScreen(app: AppState) {
             subtitle = ToolPage.PARTITIONS.subtitle,
         ) { app.navigate(Page.Tool(ToolPage.PARTITIONS)) }
         ToolCard(
-            icon = FtIcons.Archive,
-            title = ToolPage.ARCHIVES.title,
-            subtitle = ToolPage.ARCHIVES.subtitle,
-        ) { app.navigate(Page.Tool(ToolPage.ARCHIVES)) }
+            icon = FtIcons.Drive,
+            title = ToolPage.EFI_BOOT.title,
+            subtitle = ToolPage.EFI_BOOT.subtitle,
+        ) { app.navigate(Page.Tool(ToolPage.EFI_BOOT)) }
 
         FtCard(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {

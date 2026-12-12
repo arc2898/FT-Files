@@ -24,7 +24,9 @@ rootProject.name = "FT-Files"
 // Prefer a local Shizuku source checkout as a composite build when available.
 // Without that checkout, the pinned published artifacts in the version catalog
 // are used by the Android application.
-if (file("third_party/shizuku/api").exists()) {
+// -PftSkipShizukuComposite forces the published artifacts (useful when the local
+// checkout's AGP differs from this project's pinned AGP).
+if (file("third_party/shizuku/api").exists() && !providers.gradleProperty("ftSkipShizukuComposite").isPresent) {
     includeBuild("third_party/shizuku/api")
 }
 

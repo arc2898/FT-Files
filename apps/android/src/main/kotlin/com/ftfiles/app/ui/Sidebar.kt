@@ -47,8 +47,8 @@ sealed interface SidebarDestination {
     data object UsbCenter : SidebarDestination
     data object Partitions : SidebarDestination
     data object ImageWriter : SidebarDestination
-    data object Archives : SidebarDestination
     data object Inspector : SidebarDestination
+    data object Tools : SidebarDestination
     data object SystemCare : SidebarDestination
     data object Vault : SidebarDestination
     data object Plugins : SidebarDestination
@@ -72,13 +72,6 @@ fun FtSidebar(
             .padding(horizontal = FtSpacing.md, vertical = FtSpacing.lg),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(scheme.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(FtIcons.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(FtSpacing.sm))
             Column {
                 Text("FT-Files", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
                 Text("Storage & Files", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
@@ -100,28 +93,17 @@ fun FtSidebar(
         SidebarItem(FtIcons.Document, "Documents", selected = currentRoute == "category/DOCUMENTS") { onNavigate(SidebarDestination.Category(FileCategory.DOCUMENTS)) }
 
         Spacer(Modifier.height(FtSpacing.lg))
-        SidebarGroup("LOCATIONS")
-        if (drives.isEmpty()) {
-            Text("Detecting locations…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = FtSpacing.sm))
+        SidebarGroup("INTERNAL STORAGE")
+        val internalDrive = drives.firstOrNull { it.kind == com.ftfiles.core.model.StorageKind.INTERNAL }
+        if (internalDrive == null) {
+            Text("Detecting internal storage…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(start = FtSpacing.sm))
         } else {
-            drives.forEach { drive ->
-                SidebarDriveItem(drive = drive, onClick = { onNavigate(SidebarDestination.DriveLocation(drive)) })
-            }
+            SidebarDriveItem(drive = internalDrive, onClick = { onNavigate(SidebarDestination.DriveLocation(internalDrive)) })
         }
 
         Spacer(Modifier.height(FtSpacing.lg))
-        SidebarGroup("TOOLS")
-        if (advancedVisible) {
-            SidebarItem(FtIcons.Usb, "USB Center", selected = currentRoute == "usbCenter") { onNavigate(SidebarDestination.UsbCenter) }
-            SidebarItem(FtIcons.Disc, "Image Writer", selected = currentRoute == "imageWriter") { onNavigate(SidebarDestination.ImageWriter) }
-            SidebarItem(FtIcons.Partition, "Partitions", selected = currentRoute == "partitions") { onNavigate(SidebarDestination.Partitions) }
-        }
-        SidebarItem(FtIcons.Archive, "Archives", selected = currentRoute == "archives") { onNavigate(SidebarDestination.Archives) }
-        if (advancedVisible) {
-            SidebarItem(FtIcons.Cpu, "Storage Inspector", selected = currentRoute == "inspector") { onNavigate(SidebarDestination.Inspector) }
-        }
-        SidebarItem(FtIcons.Refresh, "Device Care", selected = currentRoute == "systemCare") { onNavigate(SidebarDestination.SystemCare) }
-        SidebarItem(FtIcons.Shield, "Shadow Vault", selected = currentRoute == "vault") { onNavigate(SidebarDestination.Vault) }
+        SidebarGroup("PRIVATE FOLDER")
+        SidebarItem(FtIcons.Lock, "Private Folder", selected = currentRoute == "tools") { onNavigate(SidebarDestination.Tools) }
 
         Spacer(Modifier.height(FtSpacing.lg))
         SidebarGroup("MANAGE")

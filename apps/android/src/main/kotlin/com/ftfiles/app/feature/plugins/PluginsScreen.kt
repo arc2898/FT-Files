@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ftfiles.app.data.AppGraph
@@ -68,6 +69,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun PluginsScreen(graph: AppGraph, onBack: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val settings by graph.settingsRepository.settingsState.collectAsStateWithLifecycle()
@@ -110,7 +112,13 @@ fun PluginsScreen(graph: AppGraph, onBack: () -> Unit) {
         FtIconRegistry.resetToBuiltin()
         activePackId = ""
         scope.launch { graph.settingsRepository.update { it.copy(activeIconPackId = "") } }
-        scope.launch { snackbarHostState.showSnackbar("FT Line (built-in) is now active") }
+        val launcherRestored = com.ftfiles.app.ui.LauncherIconSwitcher.useClassic(context, enabled = false)
+        scope.launch {
+            snackbarHostState.showSnackbar(
+                if (launcherRestored) "FT Line (built-in) is now active"
+                else "FT Line is active in FT-Files; Android refused the launcher icon change",
+            )
+        }
     }
 
     fun activateOnline(pluginId: String, dir: java.io.File) {
@@ -123,7 +131,16 @@ fun PluginsScreen(graph: AppGraph, onBack: () -> Unit) {
                     FtIconRegistry.registerPack(mappings)
                     activePackId = pluginId
                     scope.launch { graph.settingsRepository.update { it.copy(activeIconPackId = pluginId) } }
-                    scope.launch { snackbarHostState.showSnackbar("Icon pack activated app-wide") }
+                    val launcherUpdated = com.ftfiles.app.ui.LauncherIconSwitcher.useClassic(
+                        context,
+                        enabled = pluginId == "ft-classic",
+                    )
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (launcherUpdated) "Icon pack activated in FT-Files + system launcher"
+                            else "Icon pack active in FT-Files; Android refused the launcher icon change",
+                        )
+                    }
                 }
             }
         }
@@ -334,17 +351,24 @@ fun PluginsScreen(graph: AppGraph, onBack: () -> Unit) {
                                         }
                                         OutlinedButton(
                                             onClick = {
-                                                scope.launch(Dispatchers.IO) {
-                                                    withContext(Dispatchers.Main) {
-                                                        if (activePackId == plugin.id) {
-                                                            FtIconRegistry.resetToBuiltin()
-                                                            activePackId = ""
-                                                            graph.settingsRepository.update { it.copy(activeIconPackId = "") }
-                                                        }
-                                                        repo.removeInstalled(plugin.id)
-                                                        refreshTick++
-                                                        snackbarHostState.showSnackbar("${plugin.name} removed")
+                                                scope.launch {
+                                                    val wasActive = activePackId == plugin.id
+                                                    if (wasActive) {
+                                                        FtIconRegistry.resetToBuiltin()
+                                                        activePackId = ""
+                                                        graph.settingsRepository.update { it.copy(activeIconPackId = "") }
                                                     }
+                                                    val removed = withContext(Dispatchers.IO) { repo.removeInstalled(plugin.id) }
+                                                    val launcherRestored = if (wasActive) {
+                                                        com.ftfiles.app.ui.LauncherIconSwitcher.useClassic(context, enabled = false)
+                                                    } else true
+                                                    refreshTick++
+                                                    val message = when {
+                                                        !removed -> "${plugin.name} could not be removed"
+                                                        !launcherRestored -> "${plugin.name} removed; Android refused the launcher icon reset"
+                                                        else -> "${plugin.name} removed"
+                                                    }
+                                                    snackbarHostState.showSnackbar(message)
                                                 }
                                             },
                                             modifier = Modifier.weight(1f),

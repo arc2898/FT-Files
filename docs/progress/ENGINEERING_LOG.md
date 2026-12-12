@@ -1,5 +1,27 @@
 # Engineering log
 
+## 2026-12-09 — Dock motion + simplification checkpoint
+
+**Dock animation principles implemented in `FtGlassDock`:** squash & stretch
+(press squash; release stretch + spring); exaggerated selection; staggered
+entrance with cap; interruptible `Animatable` + `animateFloatAsState`
+retargeting; horizontal `horizontalScroll` + `ScrollableDefaults.flingBehavior`
+fling; platform/Compose rubber banding + `FtDockMotion.rubberBand`; fling
+squash/stretch pulse; immediate press; **Doherty threshold** 400 ms; quick
+feedback target 100 ms; `FtDockMotion`. Applies to transparent floating
+Dock/Capsule expanded + shared `FtGlassDock`; FtCompressedPill/FtMinimalDock
+retain FtLiquidGlassSurface/FtGlassSurface + squash/stretch spring press;
+Capsule `AnimatedContent` reuses selected page `navEnter`/`navExit` + Doherty
+honoring transitions instead of fixed independent motion; no fabricated
+animation progress.
+`FtSkeleton`, `FtSkeletonScreen`, `FtDockSkeleton`; `FtLoadingState` skeleton;
+no placeholder data; loading skeletons honest. `fullEffects` gates
+exaggeration/stagger/fling pulse, not core state.
+
+**Verification:** source changes only until Gradle results recorded; compile
+retries blocked by intermittent `pwsh` os error 5; no emulator/screenshot or
+physical test claimed.
+
 ## 2026-12-08 — Session 1: foundation + M1/M2/M3 core + engines + vault
 
 Environment inspection: JDK 21.0.13 (Microsoft), Android SDK at
@@ -152,3 +174,49 @@ vault crypto+manager, shell/navigation/sidebar, 15 feature screens),
 AGENTS.md, opencode.jsonc, .opencode/agents×5 + commands×5, README,
 docs/ tree (product/ux/architecture/security/storage/compatibility/testing/
 decisions/progress). No production fake data anywhere; samples only in tests.
+
+## 2026-12-09 — Session 5 addendum (current repo reconstruction + feature wiring)
+
+Library + Category multi-select:
+- Shared `compressSelectedEntries` helper (`apps/android/src/main/kotlin/com/ftfiles/app/ui/common/LibraryCompress.kt`):
+  real provider byte copying; recursive folder staging; nested depth guard; safe
+  local staging names without renaming real children; unique output; no silent
+  folder dropping; ZIP output; Downloads-if-writable else app cache; temp cleanup;
+  no overwriting an existing output ZIP; honest failures. Both LibraryScreens and
+  CategoryScreen call it. Empty + mixed selections are preserved; unreadable
+  children throw; folders are not silently filtered.
+- Shared `shareSelectedEntries` (`LibraryShare.kt`): ACTION_SEND_MULTIPLE;
+  folders expanded to real contained files; empty folders reported; cache staging;
+  FileProvider `content://` grants; no fabricated share success; read/copy errors
+  reported. Both Library + Category call it.
+- Library + Category selection keys are providerId|locator; Category list keys
+  match; Delete confirmation lists exact real names; per-item delete results are
+  checked; partial failures name items; rename/delete/reload/favorite cleanup
+  wired where provider APIs permit; failed operations surface `Operation failed`.
+- Info + rename flows no longer silently swallow rename/delete/share results.
+- `FtCard` + `FileListRow` long-press/selected rendering reused; selection bar
+  Delete/Compress/Favorite/Share/Info remains.
+
+Customization:
+- `FtGlassSurface`, `FtGlassDock`, `FtCompressedPill`, `FtMinimalDock` accept +
+  forward `surfaceAlpha`, `style`; style hooks affect border, highlight, shadow
+  treatment. No backdrop blur claim; standard Compose limitation documented.
+- `FtFilesRoot` maps `FtDockStyle`→`FtGlassStyle`, passes `dockSurfaceAlpha` +
+  `dockStyle` through Dock/Capsule/Minimal, clamps `dockTransparency` 0..1,
+  consumes persisted `transitionStyle` for NavHost Slide/Fade/Scale/Spring +
+  reduced-motion durations.
+- Settings adds real Dock style, Dock opacity slider, Transition style controls;
+  persisted `DOCK_STYLE`, `DOCK_TRANSPARENCY`, `TRANSITION_STYLE` keys were
+  already present in `SettingsRepository`, now surfaced + consumed.
+- Settings Full effects copy no longer promises opacity control; opacity has
+  its own slider.
+
+Verification in this session:
+- A baseline scheduled compile (`ft-compile-check-once`) reported BUILD
+  SUCCESSFUL before these edits.
+- Final assemble + unit-test + lint check `ft-full-check` attempted. It failed
+  at shell spawn before Gradle output. Full checks are NOT claimed green for
+  this addendum. Host shell currently fails to spawn
+  `C:\Users\arc\AppData\Local\Microsoft\WindowsApps\pwsh.exe` (os error 5);
+  scheduled shell retries also report that host-spawn failure, not app errors.
+- No emulator/device verification for this addendum; no fake success.

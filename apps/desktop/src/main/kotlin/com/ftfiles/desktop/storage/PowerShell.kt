@@ -124,6 +124,24 @@ object PowerShell {
         }
     }
 
+    /** Runs a command for its effect. Returns success or the real OS error output. */
+    suspend fun execute(script: String, timeoutSeconds: Long = 20): kotlin.Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val command = listOf(
+                "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-Command", script,
+            )
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                error("PowerShell timed out after ${timeoutSeconds}s")
+            }
+            if (process.exitValue() != 0) error(output.trim().ifBlank { "PowerShell failed" })
+            output.trim()
+        }
+    }
+
     /** Minimal RFC-4180 CSV parser for ConvertTo-Csv output (quotes doubled inside fields). */
     fun parseCsv(text: String): List<Map<String, String>> {
         val records = mutableListOf<List<String>>()

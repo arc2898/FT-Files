@@ -63,3 +63,12 @@ with secure credential storage, storage diagnostics depth.
 Full test matrix (unit/instrumentation/emulator/physical/USB hardware),
 security + performance + accessibility reviews, licence audit, signed
 release build. No release claim before this gate.
+
+### 2026-12-09 session-5 checkpoint
+- Library + Category multi-select hardened: recursive real-content Compress,
+  recursive Share, honest per-item errors, rename/delete/favorite/reload wiring.
+- Dock styling + transparency and page transition styles now wired from persisted
+  settings through rendered shell + Settings; no backdrop-blur overclaim.
+- Final `assembleDebug test lint` verification attempted; blocked by host shell
+  spawn restrictions before Gradle ran, not a product failure or success.
+  Emulator/device verification for this checkpoint remains pending.

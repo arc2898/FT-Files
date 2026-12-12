@@ -38,16 +38,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ftfiles.app.data.AppGraph
 import com.ftfiles.app.ui.common.EntryOpener
-import com.ftfiles.app.ui.common.FileIntents
 import com.ftfiles.app.ui.common.FileListRow
 import com.ftfiles.app.ui.common.FtSubHeader
+import com.ftfiles.app.ui.common.compressSelectedEntries
 import com.ftfiles.app.ui.common.rememberFileThumbnail
+import com.ftfiles.app.ui.common.shareSelectedEntries
 import com.ftfiles.core.model.FileEntry
 import com.ftfiles.designsystem.components.FtCircleIconButton
 import com.ftfiles.designsystem.components.FtEmptyState
 import com.ftfiles.designsystem.components.FtLoadingState
 import com.ftfiles.designsystem.icons.FtIcons
 import com.ftfiles.designsystem.theme.FtSpacing
+import com.ftfiles.storage.validateEntryName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -188,6 +190,44 @@ private fun HistoryListScaffold(
         selectedKeys = emptySet()
     }
 
+    fun deleteEntries(toDelete: List<FileEntry>) {
+        if (toDelete.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val failed = mutableListOf<String>()
+            toDelete.forEach { entry ->
+                val result = try {
+                    graph.providerFor(entry.providerId).delete(entry.locator)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (result == null || result.isSuccess().not()) {
+                    val reason = result?.errorOrNull()?.message ?: "provider rejected deletion"
+                    failed += "${entry.name}: $reason"
+                } else {
+                    graph.historyRepository.removeFavorite(entry.locator, entry.providerId)
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (failed.isNotEmpty()) errorMessage = "Could not delete: ${failed.joinToString(", ")}"
+            }
+        }
+    }
+
+    fun requestDelete(snapshot: List<FileEntry>) {
+        if (snapshot.isEmpty()) return
+        val confirm = graph.settingsRepository.settingsState.value?.confirmDelete ?: true
+        if (confirm) {
+            selectedKeys = snapshot.map { com.ftfiles.app.ui.common.entryKey(it) }.toSet()
+            selectionMode = true
+            deleteConfirmOpen = true
+        } else {
+            clearSelection()
+            deleteEntries(snapshot)
+        }
+    }
+
     fun openEntry(entry: FileEntry) {
         if (selectionMode) {
             toggleSelected(entry)
@@ -283,7 +323,7 @@ private fun HistoryListScaffold(
     if (errorMessage != null) {
         AlertDialog(
             onDismissRequest = { errorMessage = null },
-            title = { Text("Could not open file") },
+            title = { Text("Operation failed") },
             text = { Text(errorMessage ?: "") },
             confirmButton = { TextButton(onClick = { errorMessage = null }) { Text("OK") } },
         )
@@ -303,14 +343,19 @@ private fun HistoryListScaffold(
                 ),
                 onAction = { action ->
                     when (action) {
-                        "Delete" -> deleteConfirmOpen = true
+                        "Delete" -> requestDelete(selectedEntries.toList())
                         "Compress" -> {
                             val snapshot = selectedEntries.toList()
                             clearSelection()
                             scope.launch {
-                                runCatching { compressSelected(graph, snapshot, title) }
-                                    .onSuccess { message -> android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show() }
-                                    .onFailure { e -> errorMessage = e.message ?: "Compression failed" }
+                                try {
+                                    val message = compressSelectedEntries(graph, snapshot, title)
+                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    errorMessage = e.message ?: "Compression failed"
+                                }
                             }
                         }
                         "Favorite" -> {
@@ -326,7 +371,7 @@ private fun HistoryListScaffold(
                         "Share" -> {
                             val snapshot = selectedEntries.toList()
                             clearSelection()
-                            shareMultiple(context, snapshot, title) { errorMessage = it }
+                            scope.launch { shareMultiple(context, graph, snapshot, title) { errorMessage = it } }
                         }
                         "Info" -> {
                             infoEntry = selectedEntries.first()
@@ -354,9 +399,18 @@ private fun HistoryListScaffold(
                     scope.launch(Dispatchers.IO) {
                         val failed = mutableListOf<String>()
                         toDelete.forEach { entry ->
-                            val result = runCatching { graph.providerFor(entry.providerId).delete(entry.locator) }.getOrNull()
+                            val result = try {
+                                graph.providerFor(entry.providerId).delete(entry.locator)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }
                             if (result == null || result.isSuccess().not()) {
-                                failed += entry.name
+                                val reason = result?.errorOrNull()?.message ?: "provider rejected deletion"
+                                failed += "${entry.name}: $reason"
+                            } else {
+                                graph.historyRepository.removeFavorite(entry.locator, entry.providerId)
                             }
                         }
                         withContext(Dispatchers.Main) {
@@ -376,7 +430,10 @@ private fun HistoryListScaffold(
             isFavorite = graph.historyRepository.isFavorite(entry.locator, entry.providerId),
             onDismiss = { infoEntry = null },
             onOpen = { infoEntry = null; openEntry(entry) },
-            onShare = { infoEntry = null; shareMultiple(context, listOf(entry), title) { errorMessage = it } },
+            onShare = {
+                infoEntry = null
+                scope.launch { shareMultiple(context, graph, listOf(entry), title) { errorMessage = it } }
+            },
             onRename = {
                 renameText = entry.name
                 renameTarget = entry
@@ -384,10 +441,9 @@ private fun HistoryListScaffold(
             },
             onDelete = {
                 infoEntry = null
-                scope.launch(Dispatchers.IO) {
-                    runCatching { graph.providerFor(entry.providerId).delete(entry.locator) }
-                        .onFailure { e -> withContext(Dispatchers.Main) { errorMessage = e.message ?: "Delete failed" } }
-                }
+                selectedKeys = setOf(com.ftfiles.app.ui.common.entryKey(entry))
+                selectionMode = true
+                deleteConfirmOpen = true
             },
             onToggleFavorite = { scope.launch { graph.historyRepository.toggleFavorite(entry) } },
         )
@@ -410,12 +466,28 @@ private fun HistoryListScaffold(
             confirmButton = {
                 androidx.compose.material3.Button(onClick = {
                     val newName = renameText.trim()
-                    renameTarget = null
-                    if (newName.isNotBlank() && newName != entry.name) {
-                        scope.launch(Dispatchers.IO) {
-                            val result = runCatching { graph.providerFor(entry.providerId).rename(entry.locator, newName) }.getOrNull()
-                            if (result == null || !result.isSuccess()) {
-                                withContext(Dispatchers.Main) { errorMessage = "Rename failed" }
+                    val nameError = validateEntryName(newName)
+                    if (nameError != null) {
+                        errorMessage = nameError.message
+                    } else {
+                        renameTarget = null
+                        if (newName != entry.name) {
+                            val wasFavorite = graph.historyRepository.isFavorite(entry.locator, entry.providerId)
+                            scope.launch {
+                                val result = try {
+                                    withContext(Dispatchers.IO) { graph.providerFor(entry.providerId).rename(entry.locator, newName) }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null
+                                }
+                                if (result == null || !result.isSuccess()) {
+                                    val reason = result?.errorOrNull()?.message ?: "provider rejected the change"
+                                    errorMessage = "Rename failed for ${entry.name}: $reason"
+                                } else if (wasFavorite) {
+                                    graph.historyRepository.removeFavorite(entry.locator, entry.providerId)
+                                    result.valueOrNull()?.let { renamed -> graph.historyRepository.toggleFavorite(renamed) }
+                                }
                             }
                         }
                     }
@@ -426,58 +498,13 @@ private fun HistoryListScaffold(
     }
 }
 
-private suspend fun compressSelected(graph: AppGraph, entries: List<FileEntry>, title: String): String =
-    kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val files = entries.filter { !it.isDirectory }
-        if (files.isEmpty()) throw IllegalStateException("No files selected to compress (folders aren't supported here).")
-        val tempRoot = java.io.File(graph.context.cacheDir, "library_compress").apply { mkdirs() }
-        val staging = java.io.File(tempRoot, "stage_${System.currentTimeMillis()}").apply { mkdirs() }
-        try {
-            val staged = mutableListOf<java.io.File>()
-            files.forEachIndexed { index, entry ->
-                val provider = graph.providerFor(entry.providerId)
-                val safeName = entry.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "file$index" }
-                val target = java.io.File(staging, safeName)
-                val input = provider.openRead(entry.locator).valueOrNull()
-                    ?: throw IllegalStateException("Cannot read ${entry.name}")
-                input.use { stream -> target.outputStream().use { out -> stream.copyTo(out, bufferSize = 64 * 1024) } }
-                staged += target
-            }
-            val zipName = if (files.size == 1) files.first().name.substringBeforeLast('.') + ".zip" else "Archive.zip"
-            val localZip = java.io.File(tempRoot, "out_${System.currentTimeMillis()}.zip")
-            com.ftfiles.engines.archive.ZipArchiveEngine.compressToZip(staged, localZip)
-            // Destination: Downloads if writable, else app cache.
-            val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-            val destDir = if (downloads.exists() && downloads.canWrite()) downloads else tempRoot
-            val destFile = java.io.File(destDir, zipName)
-            localZip.inputStream().use { input -> destFile.outputStream().use { out -> input.copyTo(out, bufferSize = 64 * 1024) } }
-            localZip.delete()
-            "Created $zipName in ${destDir.absolutePath}"
-        } finally {
-            staging.deleteRecursively()
-        }
-    }
-
-private fun shareMultiple(context: android.content.Context, entries: List<FileEntry>, title: String, onError: (String) -> Unit) {
-    val uris = entries.mapNotNull { FileIntents.resolveUri(context, it, null) }
-    if (uris.size != entries.size) {
-        onError("Some items could not be shared.")
-        return
-    }
-    val mime = entries.firstOrNull()?.mimeType ?: "application/octet-stream"
-    val intent = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
-        type = mime
-        putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, ArrayList(uris))
-        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    try {
-        context.startActivity(android.content.Intent.createChooser(intent, "Share ${entries.size} item(s)"))
-    } catch (_: Exception) {
-        onError("No app available to share these items.")
-    }
-    @Suppress("UNUSED_EXPRESSION")
-    title
-}
+private suspend fun shareMultiple(
+    context: android.content.Context,
+    graph: AppGraph,
+    entries: List<FileEntry>,
+    title: String,
+    onError: (String) -> Unit,
+) = shareSelectedEntries(context, graph, entries, title, onError)
 
 @Composable
 private fun LibraryGridCard(

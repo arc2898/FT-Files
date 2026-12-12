@@ -4,10 +4,13 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -164,7 +167,11 @@ fun FtFilesRoot(graph: AppGraph) {
         return
     }
 
-    FtTheme(mode = currentSettings.themeMode, accent = currentSettings.accent) {
+    FtTheme(
+        mode = currentSettings.themeMode,
+        accent = currentSettings.accent,
+        customAccentHue = currentSettings.customAccentHue,
+    ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             // Clear the status bar on every screen (edge-to-edge fix):
             // titles/headers previously touched the top system edge.
@@ -207,6 +214,14 @@ private fun MainShell(graph: AppGraph) {
     var dockExpanded by remember { mutableStateOf(true) }
     var switcherOpen by remember { mutableStateOf(false) }
     val dockBehaviour = settings?.dockBehaviour ?: FtDockBehaviour.DOCK
+    // Floating dock has no opaque/frosted backing plate; icons + hairline + shadow float above content.
+    val dockSurfaceAlpha = 0f
+    val dockStyle = when (settings?.dockStyle) {
+        com.ftfiles.app.data.FtDockStyle.FROSTED -> com.ftfiles.designsystem.components.FtGlassStyle.FROSTED
+        com.ftfiles.app.data.FtDockStyle.GLOW -> com.ftfiles.designsystem.components.FtGlassStyle.GLOW
+        com.ftfiles.app.data.FtDockStyle.BUBBLE -> com.ftfiles.designsystem.components.FtGlassStyle.BUBBLE
+        else -> com.ftfiles.designsystem.components.FtGlassStyle.GLASS
+    }
     val dockScrollConnection = remember(dockBehaviour) {
         object : NestedScrollConnection {
             private var upwardAccum = 0f
@@ -273,6 +288,7 @@ private fun MainShell(graph: AppGraph) {
         when (destination) {
             SidebarDestination.Home -> navigateTab("home")
             SidebarDestination.Browse -> navigateTab("androidFolders")
+            SidebarDestination.Tools -> navigateTab("tools")
             SidebarDestination.SystemCare -> navigateRoute("systemCare")
             SidebarDestination.Recent -> navigateRoute("recent")
             SidebarDestination.Favorites -> navigateRoute("favorites")
@@ -288,7 +304,6 @@ private fun MainShell(graph: AppGraph) {
             SidebarDestination.UsbCenter -> navigateRoute("usbCenter")
             SidebarDestination.Partitions -> navigateRoute("partitions")
             SidebarDestination.ImageWriter -> navigateRoute("imageWriter")
-            SidebarDestination.Archives -> navigateRoute("archives")
             SidebarDestination.Inspector -> navigateRoute("inspector")
             SidebarDestination.Vault -> navigateTab("vault")
             SidebarDestination.Plugins -> navigateRoute("plugins")
@@ -298,15 +313,37 @@ private fun MainShell(graph: AppGraph) {
 
     val transitionsEnabled = (settings?.pageTransitions ?: true) &&
         settings?.animationLevel != com.ftfiles.app.data.FtAnimationLevel.OFF
-    val navEnter: EnterTransition = if (transitionsEnabled) {
-        fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 3 }
-    } else {
+    val transitionStyle = settings?.transitionStyle ?: com.ftfiles.app.data.FtTransitionStyle.SLIDE
+    val reducedMotion = settings?.animationLevel == com.ftfiles.app.data.FtAnimationLevel.REDUCED
+    val enterMs = if (reducedMotion) 120 else 220
+    val exitMs = if (reducedMotion) 100 else 180
+    val springSpec = spring<Float>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMedium,
+    )
+    val navEnter: EnterTransition = if (!transitionsEnabled) {
         EnterTransition.None
+    } else when (transitionStyle) {
+        com.ftfiles.app.data.FtTransitionStyle.SLIDE ->
+            fadeIn(tween(enterMs)) + slideInHorizontally(tween(enterMs + 40)) { it / 3 }
+        com.ftfiles.app.data.FtTransitionStyle.FADE ->
+            fadeIn(tween(enterMs))
+        com.ftfiles.app.data.FtTransitionStyle.SCALE ->
+            fadeIn(tween(enterMs)) + scaleIn(initialScale = 0.96f, animationSpec = tween(enterMs + 20))
+        com.ftfiles.app.data.FtTransitionStyle.SPRING ->
+            fadeIn(springSpec) + scaleIn(initialScale = 0.94f, animationSpec = springSpec)
     }
-    val navExit: ExitTransition = if (transitionsEnabled) {
-        fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { -it / 3 }
-    } else {
+    val navExit: ExitTransition = if (!transitionsEnabled) {
         ExitTransition.None
+    } else when (transitionStyle) {
+        com.ftfiles.app.data.FtTransitionStyle.SLIDE ->
+            fadeOut(tween(exitMs)) + slideOutHorizontally(tween(exitMs + 40)) { -it / 3 }
+        com.ftfiles.app.data.FtTransitionStyle.FADE ->
+            fadeOut(tween(exitMs))
+        com.ftfiles.app.data.FtTransitionStyle.SCALE ->
+            fadeOut(tween(exitMs)) + scaleOut(targetScale = 1.02f, animationSpec = tween(exitMs + 20))
+        com.ftfiles.app.data.FtTransitionStyle.SPRING ->
+            fadeOut(springSpec) + scaleOut(targetScale = 1.02f, animationSpec = springSpec)
     }
 
     @Composable
@@ -330,10 +367,8 @@ private fun MainShell(graph: AppGraph) {
                     onOpenRecent = { navigateRoute("recent") },
                     onOpenFavorites = { navigateRoute("favorites") },
                     onOpenSearch = { goSearch("", "", "") },
-                    onOpenSettings = { navigateTab("settings") },
                     onOpenPermissions = { navigateRoute("permissions") },
                     onOpenToolRoute = { route -> navigateRoute(route) },
-                    onOpenVaultTab = { navigateTab("vault") },
                     onOpenImage = { locator, providerId, name -> goImage(locator, providerId, name) },
                     onOpenPdf = { locator, providerId, name -> goPdf(locator, providerId, name) },
                     onOpenVideo = { locator, providerId, name -> goVideo(locator, providerId, name) },
@@ -620,7 +655,13 @@ private fun MainShell(graph: AppGraph) {
                 },
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.fillMaxSize().padding(bottom = 98.dp).nestedScroll(dockScrollConnection)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 98.dp)
+                            .nestedScroll(dockScrollConnection)
+                            
+                    ) {
                         NavGraph()
                     }
                     OperationIndicator(
@@ -641,6 +682,8 @@ private fun MainShell(graph: AppGraph) {
                                     onCurrentClick = { switcherOpen = true },
                                     onOpenSettings = { navigateTab("settings") },
                                     fullEffects = settings?.fullEffects ?: true,
+                                    surfaceAlpha = dockSurfaceAlpha,
+                                    style = dockStyle,
                                 )
                             }
                             FtDockBehaviour.CAPSULE -> {
@@ -653,6 +696,8 @@ private fun MainShell(graph: AppGraph) {
                                             showLabels = false,
                                             fullEffects = settings?.fullEffects ?: true,
                                             hapticsEnabled = settings?.haptics ?: true,
+                                            surfaceAlpha = dockSurfaceAlpha,
+                                            style = dockStyle,
                                         )
                                     } else {
                                         FtCompressedPill(
@@ -661,11 +706,16 @@ private fun MainShell(graph: AppGraph) {
                                             onExpand = { dockExpanded = true },
                                             onOpenSettings = { navigateTab("settings") },
                                             fullEffects = settings?.fullEffects ?: true,
+                                            surfaceAlpha = dockSurfaceAlpha,
+                                            style = dockStyle,
                                         )
                                     }
                                 } else AnimatedContent(
                                     targetState = dockExpanded,
-                                    transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.85f)) togetherWith fadeOut() },
+                                    transitionSpec = {
+                                        if (transitionsEnabled) navEnter togetherWith navExit
+                                        else EnterTransition.None togetherWith ExitTransition.None
+                                    },
                                     label = "capsuleDock",
                                 ) { expanded ->
                                     if (expanded) {
@@ -676,6 +726,8 @@ private fun MainShell(graph: AppGraph) {
                                             showLabels = false,
                                             fullEffects = settings?.fullEffects ?: true,
                                             hapticsEnabled = settings?.haptics ?: true,
+                                            surfaceAlpha = dockSurfaceAlpha,
+                                            style = dockStyle,
                                         )
                                     } else {
                                         FtCompressedPill(
@@ -684,6 +736,8 @@ private fun MainShell(graph: AppGraph) {
                                             onExpand = { dockExpanded = true },
                                             onOpenSettings = { navigateTab("settings") },
                                             fullEffects = settings?.fullEffects ?: true,
+                                            surfaceAlpha = dockSurfaceAlpha,
+                                            style = dockStyle,
                                         )
                                     }
                                 }
@@ -696,6 +750,8 @@ private fun MainShell(graph: AppGraph) {
                                     showLabels = false,
                                     fullEffects = settings?.fullEffects ?: true,
                                     hapticsEnabled = settings?.haptics ?: true,
+                                    surfaceAlpha = dockSurfaceAlpha,
+                                    style = dockStyle,
                                 )
                             }
                         }

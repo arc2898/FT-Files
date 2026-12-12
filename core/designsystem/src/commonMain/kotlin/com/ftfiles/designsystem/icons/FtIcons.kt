@@ -36,25 +36,28 @@ private fun filledIcon(name: String, block: androidx.compose.ui.graphics.vector.
     }.build()
 
 object FtIcons {
-    val Home: ImageVector = strokeIcon("home") {
+    val BuiltinHome: ImageVector = strokeIcon("home") {
         moveTo(4f, 11f); lineTo(12f, 4f); lineTo(20f, 11f)
         moveTo(6f, 9.5f); lineTo(6f, 19f); horizontalLineTo(18f); verticalLineTo(9.5f)
         moveTo(10f, 19f); verticalLineTo(14.5f); horizontalLineTo(14f); verticalLineTo(19f)
     }
-    val Folder: ImageVector = strokeIcon("folder") {
+    val Home: ImageVector get() = FtIconRegistry.icon(FtIconIds.HOME)
+    val BuiltinFolder: ImageVector = strokeIcon("folder") {
         moveTo(3.5f, 6f); curveTo(3.5f, 5.4f, 4f, 5f, 4.6f, 5f)
         horizontalLineTo(9.5f); lineTo(11.5f, 7.5f)
         horizontalLineTo(19.4f); curveTo(20f, 7.5f, 20.5f, 8f, 20.5f, 8.6f)
         verticalLineTo(17.5f); curveTo(20.5f, 18.4f, 19.9f, 19f, 19.1f, 19f)
         horizontalLineTo(4.9f); curveTo(4.1f, 19f, 3.5f, 18.4f, 3.5f, 17.5f); close()
     }
-    val Search: ImageVector = strokeIcon("search") {
+    val Folder: ImageVector get() = FtIconRegistry.icon(FtIconIds.FOLDER)
+    val BuiltinSearch: ImageVector = strokeIcon("search") {
         moveTo(10.8f, 5f); curveTo(13.8f, 5f, 16.2f, 7.4f, 16.2f, 10.4f)
         curveTo(16.2f, 13.4f, 13.8f, 15.8f, 10.8f, 15.8f)
         curveTo(7.8f, 15.8f, 5.4f, 13.4f, 5.4f, 10.4f)
         curveTo(5.4f, 7.4f, 7.8f, 5f, 10.8f, 5f); close()
         moveTo(15f, 14.6f); lineTo(19.5f, 19.1f)
     }
+    val Search: ImageVector get() = FtIconRegistry.icon(FtIconIds.SEARCH)
     val Grid: ImageVector = strokeIcon("grid") {
         rectRound(4.5f, 4.5f, 6.4f, 6.4f, 1.8f)
         rectRound(13.1f, 4.5f, 6.4f, 6.4f, 1.8f)
@@ -69,7 +72,7 @@ object FtIcons {
         moveTo(5.2f, 12f); horizontalLineTo(5.3f)
         moveTo(5.2f, 17.5f); horizontalLineTo(5.3f)
     }
-    val Sliders: ImageVector = strokeIcon("settings") {
+    val BuiltinSliders: ImageVector = strokeIcon("settings") {
         moveTo(4f, 7f); horizontalLineTo(20f)
         moveTo(4f, 12f); horizontalLineTo(20f)
         moveTo(4f, 17f); horizontalLineTo(20f)
@@ -77,13 +80,15 @@ object FtIcons {
         moveTo(15.5f, 9.8f); curveTo(16.7f, 9.8f, 17.7f, 10.8f, 17.7f, 12f); curveTo(17.7f, 13.2f, 16.7f, 14.2f, 15.5f, 14.2f); curveTo(14.3f, 14.2f, 13.3f, 13.2f, 13.3f, 12f); curveTo(13.3f, 10.8f, 14.3f, 9.8f, 15.5f, 9.8f); close()
         moveTo(7.5f, 14.8f); curveTo(8.7f, 14.8f, 9.7f, 15.8f, 9.7f, 17f); curveTo(9.7f, 18.2f, 8.7f, 19.2f, 7.5f, 19.2f); curveTo(6.3f, 19.2f, 5.3f, 18.2f, 5.3f, 17f); curveTo(5.3f, 15.8f, 6.3f, 14.8f, 7.5f, 14.8f); close()
     }
-    val Lock: ImageVector = strokeIcon("lock") {
+    val Sliders: ImageVector get() = FtIconRegistry.icon(FtIconIds.SETTINGS)
+    val BuiltinLock: ImageVector = strokeIcon("lock") {
         rectRound(5f, 10.5f, 14f, 9.5f, 2.4f)
         moveTo(8f, 10.5f); verticalLineTo(8f)
         curveTo(8f, 5.6f, 9.8f, 4f, 12f, 4f); curveTo(14.2f, 4f, 16f, 5.6f, 16f, 8f)
         verticalLineTo(10.5f)
         moveTo(12f, 13.8f); verticalLineTo(16.2f)
     }
+    val Lock: ImageVector get() = FtIconRegistry.icon(FtIconIds.LOCK)
     val Shield: ImageVector = strokeIcon("shield") {
         moveTo(12f, 3.5f); lineTo(19f, 6f); verticalLineTo(11f)
         curveTo(19f, 15.5f, 16f, 18.5f, 12f, 20.5f)
@@ -348,13 +353,13 @@ object FtIconIds {
  */
 object FtIconRegistry {
     val BuiltinPack: Map<String, ImageVector> = mapOf(
-        FtIconIds.HOME to FtIcons.Home,
-        FtIconIds.FOLDER to FtIcons.Folder,
-        FtIconIds.SEARCH to FtIcons.Search,
+        FtIconIds.HOME to FtIcons.BuiltinHome,
+        FtIconIds.FOLDER to FtIcons.BuiltinFolder,
+        FtIconIds.SEARCH to FtIcons.BuiltinSearch,
         FtIconIds.GRID to FtIcons.Grid,
         FtIconIds.LIST to FtIcons.List,
-        FtIconIds.SETTINGS to FtIcons.Sliders,
-        FtIconIds.LOCK to FtIcons.Lock,
+        FtIconIds.SETTINGS to FtIcons.BuiltinSliders,
+        FtIconIds.LOCK to FtIcons.BuiltinLock,
         FtIconIds.SHIELD to FtIcons.Shield,
         FtIconIds.IMAGE to FtIcons.Image,
         FtIconIds.VIDEO to FtIcons.Video,

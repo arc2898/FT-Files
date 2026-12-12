@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -73,6 +74,8 @@ data class FtSettings(
     val onboardingCompleted: Boolean = false,
     val themeMode: FtThemeMode = FtThemeMode.SYSTEM,
     val accent: FtAccent = FtAccent.PORCELAIN,
+    /** Hue in degrees for FtAccent.CUSTOM, chosen from the full rainbow palette. */
+    val customAccentHue: Float = 218f,
     val fullEffects: Boolean = true,
     val haptics: Boolean = true,
     /** Kept for migration compatibility; dock names are now always hidden (icon-only dock). */
@@ -87,8 +90,6 @@ data class FtSettings(
     /** Page transition style when [pageTransitions] is on. */
     val transitionStyle: FtTransitionStyle = FtTransitionStyle.SLIDE,
     val dockStyle: FtDockStyle = FtDockStyle.GLASS,
-    /** Surface opacity for the dock (0.35 = very transparent, 0.96 = reduced effects). */
-    val dockTransparency: Float = 0.72f,
     /** App language tag: "" = system, "en", "es". Applied via LocaleManager (API 33+). */
     val appLanguage: String = "",
     /** When false, rarely-used advanced tools are hidden from Tools/Home/sidebar. */
@@ -142,6 +143,7 @@ class SettingsRepository(
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_completed")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT = stringPreferencesKey("accent")
+        val CUSTOM_ACCENT_HUE = floatPreferencesKey("custom_accent_hue")
         val FULL_EFFECTS = booleanPreferencesKey("full_effects")
         val HAPTICS = booleanPreferencesKey("haptics")
         val DOCK_LABELS = booleanPreferencesKey("dock_labels")
@@ -152,7 +154,6 @@ class SettingsRepository(
         val PAGE_TRANSITIONS = booleanPreferencesKey("page_transitions")
         val TRANSITION_STYLE = stringPreferencesKey("transition_style")
         val DOCK_STYLE = stringPreferencesKey("dock_style")
-        val DOCK_TRANSPARENCY = androidx.datastore.preferences.core.floatPreferencesKey("dock_transparency")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val ADVANCED_TOOLS = booleanPreferencesKey("advanced_tools_visible")
         val GOOGLE_CLIENT_ID = stringPreferencesKey("google_oauth_client_id")
@@ -177,37 +178,39 @@ class SettingsRepository(
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
-        .map { prefs ->
-            FtSettings(
-                onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
-                themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { FtThemeMode.valueOf(it) }.getOrNull() } ?: FtThemeMode.SYSTEM,
-                accent = prefs[Keys.ACCENT]?.let { runCatching { FtAccent.valueOf(it) }.getOrNull() } ?: FtAccent.PORCELAIN,
-                fullEffects = prefs[Keys.FULL_EFFECTS] ?: true,
-                haptics = prefs[Keys.HAPTICS] ?: true,
-                dockLabels = prefs[Keys.DOCK_LABELS] ?: false,
-                dockBehaviour = prefs[Keys.DOCK_BEHAVIOUR]?.let { runCatching { FtDockBehaviour.valueOf(it) }.getOrNull() } ?: FtDockBehaviour.DOCK,
-                pluginIndexUrl = prefs[Keys.PLUGIN_INDEX_URL] ?: "",
-                activeIconPackId = prefs[Keys.ACTIVE_ICON_PACK] ?: "",
-                animationLevel = prefs[Keys.ANIMATION_LEVEL]?.let { runCatching { FtAnimationLevel.valueOf(it) }.getOrNull() } ?: FtAnimationLevel.FULL,
-                pageTransitions = prefs[Keys.PAGE_TRANSITIONS] ?: true,
-                transitionStyle = prefs[Keys.TRANSITION_STYLE]?.let { runCatching { FtTransitionStyle.valueOf(it) }.getOrNull() } ?: FtTransitionStyle.SLIDE,
-                dockStyle = prefs[Keys.DOCK_STYLE]?.let { runCatching { FtDockStyle.valueOf(it) }.getOrNull() } ?: FtDockStyle.GLASS,
-                dockTransparency = prefs[Keys.DOCK_TRANSPARENCY] ?: 0.72f,
-                appLanguage = prefs[Keys.APP_LANGUAGE] ?: "",
-                advancedToolsVisible = prefs[Keys.ADVANCED_TOOLS] ?: false,
-                googleOAuthClientId = prefs[Keys.GOOGLE_CLIENT_ID] ?: "",
-                googleOAuthClientSecret = prefs[Keys.GOOGLE_CLIENT_SECRET] ?: "",
-                driveSyncMinutes = prefs[Keys.DRIVE_SYNC_MINUTES] ?: 5,
-                defaultView = prefs[Keys.DEFAULT_VIEW]?.let { runCatching { FtDefaultView.valueOf(it) }.getOrNull() } ?: FtDefaultView.LIST,
-                defaultSort = prefs[Keys.DEFAULT_SORT]?.let { runCatching { FtSortMode.valueOf(it) }.getOrNull() } ?: FtSortMode.NAME_ASC,
-                showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
-                confirmDelete = prefs[Keys.CONFIRM_DELETE] ?: true,
-                vaultAutoLockMinutes = prefs[Keys.VAULT_AUTO_LOCK] ?: 5,
-                safTreeUri = prefs[Keys.SAF_TREE_URI],
-                letterOverrides = prefs[Keys.LETTER_OVERRIDES] ?: "",
-                driveLabels = prefs[Keys.DRIVE_LABELS] ?: "",
-            )
-        }
+        .map { prefs -> preferencesToSettings(prefs) }
+
+    private fun preferencesToSettings(prefs: androidx.datastore.preferences.core.Preferences): FtSettings {
+        return FtSettings(
+            onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { FtThemeMode.valueOf(it) }.getOrNull() } ?: FtThemeMode.SYSTEM,
+            accent = prefs[Keys.ACCENT]?.let { runCatching { FtAccent.valueOf(it) }.getOrNull() } ?: FtAccent.PORCELAIN,
+            customAccentHue = prefs[Keys.CUSTOM_ACCENT_HUE]?.let { if (it.isFinite()) it.mod(360f) else 218f } ?: 218f,
+            fullEffects = prefs[Keys.FULL_EFFECTS] ?: true,
+            haptics = prefs[Keys.HAPTICS] ?: true,
+            dockLabels = prefs[Keys.DOCK_LABELS] ?: false,
+            dockBehaviour = prefs[Keys.DOCK_BEHAVIOUR]?.let { runCatching { FtDockBehaviour.valueOf(it) }.getOrNull() } ?: FtDockBehaviour.DOCK,
+            pluginIndexUrl = prefs[Keys.PLUGIN_INDEX_URL] ?: "",
+            activeIconPackId = prefs[Keys.ACTIVE_ICON_PACK] ?: "",
+            animationLevel = prefs[Keys.ANIMATION_LEVEL]?.let { runCatching { FtAnimationLevel.valueOf(it) }.getOrNull() } ?: FtAnimationLevel.FULL,
+            pageTransitions = prefs[Keys.PAGE_TRANSITIONS] ?: true,
+            transitionStyle = prefs[Keys.TRANSITION_STYLE]?.let { runCatching { FtTransitionStyle.valueOf(it) }.getOrNull() } ?: FtTransitionStyle.SLIDE,
+            dockStyle = prefs[Keys.DOCK_STYLE]?.let { runCatching { FtDockStyle.valueOf(it) }.getOrNull() } ?: FtDockStyle.GLASS,
+            appLanguage = prefs[Keys.APP_LANGUAGE] ?: "",
+            advancedToolsVisible = prefs[Keys.ADVANCED_TOOLS] ?: false,
+            googleOAuthClientId = prefs[Keys.GOOGLE_CLIENT_ID] ?: "",
+            googleOAuthClientSecret = prefs[Keys.GOOGLE_CLIENT_SECRET] ?: "",
+            driveSyncMinutes = prefs[Keys.DRIVE_SYNC_MINUTES] ?: 5,
+            defaultView = prefs[Keys.DEFAULT_VIEW]?.let { runCatching { FtDefaultView.valueOf(it) }.getOrNull() } ?: FtDefaultView.LIST,
+            defaultSort = prefs[Keys.DEFAULT_SORT]?.let { runCatching { FtSortMode.valueOf(it) }.getOrNull() } ?: FtSortMode.NAME_ASC,
+            showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
+            confirmDelete = prefs[Keys.CONFIRM_DELETE] ?: true,
+            vaultAutoLockMinutes = prefs[Keys.VAULT_AUTO_LOCK] ?: 5,
+            safTreeUri = prefs[Keys.SAF_TREE_URI],
+            letterOverrides = prefs[Keys.LETTER_OVERRIDES] ?: "",
+            driveLabels = prefs[Keys.DRIVE_LABELS] ?: "",
+        )
+    }
 
     init {
         scope.launch {
@@ -216,12 +219,16 @@ class SettingsRepository(
     }
 
     suspend fun update(transform: (FtSettings) -> FtSettings) {
-        val before = _settings.value ?: settingsState.value ?: FtSettings()
-        val after = transform(before)
+        // DataStore serializes `edit`; read current prefs inside that transaction so
+        // independent field updates cannot restore stale unrelated fields.
         context.settingsDataStore.edit { prefs ->
+            val before = preferencesToSettings(prefs)
+            val after = transform(before)
+            val safeCustomAccentHue = if (after.customAccentHue.isFinite()) after.customAccentHue.mod(360f) else before.customAccentHue
             prefs[Keys.ONBOARDING_DONE] = after.onboardingCompleted
             prefs[Keys.THEME_MODE] = after.themeMode.name
             prefs[Keys.ACCENT] = after.accent.name
+            prefs[Keys.CUSTOM_ACCENT_HUE] = safeCustomAccentHue
             prefs[Keys.FULL_EFFECTS] = after.fullEffects
             prefs[Keys.HAPTICS] = after.haptics
             prefs[Keys.DOCK_LABELS] = after.dockLabels
@@ -232,7 +239,6 @@ class SettingsRepository(
             prefs[Keys.PAGE_TRANSITIONS] = after.pageTransitions
             prefs[Keys.TRANSITION_STYLE] = after.transitionStyle.name
             prefs[Keys.DOCK_STYLE] = after.dockStyle.name
-            prefs[Keys.DOCK_TRANSPARENCY] = after.dockTransparency
             prefs[Keys.APP_LANGUAGE] = after.appLanguage
             prefs[Keys.ADVANCED_TOOLS] = after.advancedToolsVisible
             prefs[Keys.GOOGLE_CLIENT_ID] = after.googleOAuthClientId

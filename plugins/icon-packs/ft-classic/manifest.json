@@ -1,0 +1,29 @@
+{
+  "id": "ft-classic",
+  "name": "FT Classic",
+  "version": "1.0.0",
+  "author": "FT-Files",
+  "kind": "icon-pack",
+  "icons": {
+    "home": {
+      "path": "M3 11.5 L12 3.5 L21 11.5 M5.5 9.5 V20 H18.5 V9.5 M9 20 V14 H15 V20",
+      "strokeWidth": 1.9
+    },
+    "folder": {
+      "path": "M3 7 H9 L11 9 H21 V18.5 H3 Z M3 11 H21",
+      "strokeWidth": 1.9
+    },
+    "search": {
+      "path": "M4 11 A7 7 0 1 0 18 11 A7 7 0 1 0 4 11 M16.5 16.5 L21 21",
+      "strokeWidth": 1.9
+    },
+    "settings": {
+      "path": "M3 7 H21 M3 12 H21 M3 17 H21 M7 4 V10 M17 9 V15 M11 14 V20",
+      "strokeWidth": 1.9
+    },
+    "lock": {
+      "path": "M5 10 H19 V20 H5 Z M8 10 V7 A4 4 0 0 1 16 7 V10 M12 14 V17",
+      "strokeWidth": 1.9
+    }
+  }
+}

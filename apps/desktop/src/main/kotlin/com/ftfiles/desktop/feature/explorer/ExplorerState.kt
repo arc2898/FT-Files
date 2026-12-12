@@ -17,6 +17,8 @@ import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,6 +27,12 @@ enum class SortMode(val label: String) {
     MODIFIED("Modified"),
     SIZE("Size"),
     TYPE("Type"),
+}
+
+enum class ExplorerViewMode(val label: String) {
+    LIST("List"),
+    GRID("Grid"),
+    COLUMNS("Columns"),
 }
 
 data class Clipboard(val paths: List<String>, val cut: Boolean)
@@ -76,14 +84,335 @@ class ExplorerState(
     var searchResults by mutableStateOf<List<SearchHit>>(emptyList())
         private set
 
+    /** True while a text field (search/address) owns the keyboard. Explorer shortcuts must yield. */
+    var textFieldFocused by mutableStateOf(false)
+    private var searchJob: Job? = null
+
+    /** Debounced live search as the user types (Doherty: feedback stays instant). */
+    fun scheduleSearch(query: String = searchQuery) {
+        searchJob?.cancel()
+        if (isBrowsingArchive) {
+            runSearch(query)
+            return
+        }
+        searchJob = scope.launch {
+            delay(140)
+            runSearch(query)
+        }
+    }
+
     private var history: List<String> = emptyList()
     private var historyIndex = -1
     private var lastSelectedIndex = -1
+
+    // ---- Archive browsing (archives open like folders) ----
+
+    /** Non-null while browsing inside an archive. */
+    var archivePath by mutableStateOf<String?>(null)
+        private set
+    var archiveInnerPath by mutableStateOf("")
+        private set
+    var archiveEntryCount by mutableStateOf(0)
+        private set
+    private var zipListing: List<ArchiveItem> = emptyList()
+
+    val isBrowsingArchive: Boolean get() = archivePath != null
+
+    private data class ArchiveItem(
+        val path: String,
+        val isDirectory: Boolean,
+        val size: Long,
+        val compressedSize: Long,
+        val modifiedMillis: Long?,
+    )
+
+    /** Opens [path] as a folder-like archive listing, optionally inside [inner]. */
+    fun openArchive(path: String, inner: String = "") {
+        scope.launch {
+            loading = true
+            error = null
+            searchActive = false
+            val listing = withContext(Dispatchers.IO) {
+                runCatching {
+                    java.util.zip.ZipFile(File(path)).use { zip ->
+                        zip.entries().asSequence().map { e ->
+                            ArchiveItem(
+                                path = e.name.replace('\\', '/').trimStart('/'),
+                                isDirectory = e.isDirectory,
+                                size = e.size.coerceAtLeast(0),
+                                compressedSize = e.compressedSize.coerceAtLeast(0),
+                                modifiedMillis = e.time.takeIf { it > 0 },
+                            )
+                        }.filter { it.path.isNotEmpty() }.toList()
+                    }
+                }
+            }
+            listing.onSuccess { items ->
+                zipListing = items
+                archiveEntryCount = items.count { !it.isDirectory }
+                archivePath = File(path).absolutePath
+                archiveInnerPath = inner
+                currentPath = File(path).absolutePath
+                entries = archiveChildren(inner)
+                selection = emptySet()
+                places.recordVisit(File(path).absolutePath)
+            }.onFailure { error = it.message ?: "Cannot read archive" }
+            loading = false
+        }
+    }
+
+    fun navigateArchive(innerPath: String) {
+        archiveInnerPath = innerPath
+        entries = archiveChildren(innerPath)
+        selection = emptySet()
+    }
+
+    fun exitArchive() {
+        val containing = archivePath?.let { File(it).parentFile?.absolutePath } ?: return
+        archivePath = null
+        archiveInnerPath = ""
+        zipListing = emptyList()
+        archiveEntryCount = 0
+        open(containing, recordHistory = false)
+    }
+
+    private fun archiveChildren(inner: String): List<FileEntry> {
+        val prefix = if (inner.isEmpty()) "" else inner.trimEnd('/') + "/"
+        val directories = linkedSetOf<String>()
+        val files = mutableListOf<FileEntry>()
+        for (item in zipListing) {
+            if (!item.path.startsWith(prefix) || item.path == prefix) continue
+            val rest = item.path.removePrefix(prefix)
+            val slash = rest.indexOf('/')
+            if (slash >= 0) {
+                directories += rest.substring(0, slash)
+            } else if (!item.isDirectory) {
+                files += FileEntry(
+                    name = rest,
+                    locator = "archive-inner:$prefix$rest",
+                    isDirectory = false,
+                    providerId = "archive",
+                    sizeBytes = item.size,
+                    lastModifiedMillis = item.modifiedMillis,
+                    mimeType = FileTypes.mimeForExtension(FileTypes.extensionOf(rest)),
+                    parentLocator = "archive-inner:$inner",
+                )
+            }
+        }
+        return directories.map { name ->
+            FileEntry(
+                name = name,
+                locator = "archive-inner:${prefix}$name/",
+                isDirectory = true,
+                providerId = "archive",
+                parentLocator = "archive-inner:$inner",
+            )
+        } + files
+    }
+
+    /**
+     * Extracts one archive entry to a temp folder and returns the real file,
+     * so it can be opened by the built-in viewers or the shell.
+     */
+    fun materializeArchiveEntry(entry: FileEntry): File? {
+        val archive = archivePath ?: return null
+        val inner = entry.locator.removePrefix("archive-inner:")
+        val target = File(
+            File(System.getProperty("java.io.tmpdir"), "ftfiles-archive-preview/${archive.hashCode()}"),
+            inner.trimEnd('/').substringAfterLast('/'),
+        )
+        return runCatching {
+            target.parentFile?.mkdirs()
+            java.util.zip.ZipFile(File(archive)).use { zip ->
+                val zipEntry = zip.getEntry(inner) ?: zip.getEntry(inner.replace('/', '\\'))
+                    ?: throw java.io.FileNotFoundException("Entry not found: $inner")
+                zip.getInputStream(zipEntry).use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+            }
+            target
+        }.getOrElse {
+            setStatus(it.message ?: "Could not read the archive entry", isError = true)
+            null
+        }
+    }
+
+    /** Extracts one archive entry to [destinationDir] as a real file. */
+    fun extractArchiveEntry(entry: FileEntry, destinationDir: File) {
+        val materialized = materializeArchiveEntry(entry) ?: return
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    destinationDir.mkdirs()
+                    var target = File(destinationDir, entry.name)
+                    var counter = 2
+                    while (target.exists()) {
+                        val base = entry.name.substringBeforeLast('.', entry.name)
+                        val ext = entry.name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+                        target = File(destinationDir, "$base ($counter)$ext")
+                        counter++
+                    }
+                    materialized.copyTo(target, overwrite = false)
+                    target
+                }
+            }
+            result.onSuccess { setStatus("Extracted ${entry.name} to ${destinationDir.absolutePath}") }
+                .onFailure { setStatus(it.message ?: "Extract failed", isError = true) }
+        }
+    }
+
+    /** Extracts the whole archive into a new subfolder under [destination]. */
+    fun extractArchive(destination: File) {
+        archivePath?.let { extractZip(it, destination) }
+    }
+
+    /** Extracts a ZIP file on disk into a new subfolder under [destination]. */
+    fun extractZip(sourceZip: String, destination: File) {
+        scope.launch {
+            setStatus("Extracting…")
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val base = File(sourceZip).nameWithoutExtension.ifBlank { "archive" }
+                    var target = File(destination, base)
+                    var counter = 2
+                    while (target.exists()) target = File(destination, "$base ($counter)").also { counter++ }
+                    target.mkdirs()
+                    java.io.FileInputStream(File(sourceZip)).use { input ->
+                        com.ftfiles.engines.archive.ZipArchiveEngine.extractToDirectory(input, target)
+                    }
+                    target
+                }
+            }
+            result.onSuccess { setStatus("Extracted to ${it.absolutePath}") }
+                .onFailure { setStatus(it.message ?: "Extraction failed", isError = true) }
+        }
+    }
+
+    /** Copies OS-dropped files/folders into the current folder, never overwriting. */
+    fun importFiles(files: List<File>) = importFiles(files, currentPath)
+
+    /** Copies dropped files/folders into [destination], never overwriting. */
+    fun importFiles(files: List<File>, destination: String) {
+        if (files.isEmpty() || isBrowsingArchive || destination.isBlank()) return
+        val targetDir = File(destination)
+        if (!targetDir.isDirectory) {
+            setStatus("Drop target is not a folder: $destination", isError = true)
+            return
+        }
+        scope.launch {
+            var failures = 0
+            var imported = 0
+            var skipped = 0
+            val destinationCanonical = targetDir.canonicalPath
+            for (file in files) {
+                val sourceCanonical = file.canonicalPath
+                val alreadyHere = file.parentFile?.canonicalPath == destinationCanonical
+                val intoItself = destinationCanonical == sourceCanonical ||
+                    destinationCanonical.startsWith(sourceCanonical + File.separator)
+                if (alreadyHere || intoItself) {
+                    // Dropping a folder/file onto its own folder (or inside itself)
+                    // must never manufacture a duplicate copy.
+                    skipped++
+                    continue
+                }
+                setStatus("Importing ${files.size} item(s)…")
+                if (copyWithUniqueName(file.absolutePath, targetDir.absolutePath) is StorageResult.Failure) failures++ else imported++
+            }
+            setStatus(
+                when {
+                    imported > 0 && failures == 0 -> "Imported $imported item(s)" +
+                        if (skipped > 0) " · $skipped already here (skipped)" else ""
+                    imported == 0 && failures == 0 && skipped > 0 -> "Already in this folder - nothing copied"
+                    else -> "$failures item(s) failed" + if (skipped > 0) " · $skipped skipped" else ""
+                },
+                isError = failures > 0,
+            )
+            if (targetDir.absolutePath == currentPath && imported > 0) refresh()
+        }
+    }
+
+    /** Output of the last `>command` executed from the address bar. */
+    var commandOutput by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Address-bar executor. Accepts:
+     *  - an existing folder or file path (navigates or opens it),
+     *  - `>command` to run a shell command in the current folder,
+     *  - anything else as a program/command line (cmd, notepad, code . …).
+     */
+    fun executeAddressInput(raw: String) {
+        val input = raw.trim()
+        if (input.isEmpty()) return
+        if (input.startsWith(">")) {
+            runShellCommand(input.removePrefix(">").trim())
+            return
+        }
+        val file = runCatching { File(input) }.getOrNull()
+        if (file != null && file.exists()) {
+            if (file.isDirectory) open(file.absolutePath) else openEntry(
+                FileEntry(
+                    name = file.name,
+                    locator = file.absolutePath,
+                    isDirectory = false,
+                    providerId = "file",
+                    sizeBytes = file.length(),
+                    lastModifiedMillis = file.lastModified().takeIf { it > 0 },
+                ),
+            )
+            return
+        }
+        val directory = File(currentPath.ifBlank { System.getProperty("user.dir") })
+        runCatching {
+            ProcessBuilder("cmd.exe", "/c", "start", "", input).directory(directory).start()
+        }.onFailure { setStatus(it.message ?: "Cannot run $input", isError = true) }
+    }
+
+    private fun runShellCommand(command: String) {
+        if (command.isBlank()) return
+        val directory = File(currentPath.ifBlank { System.getProperty("user.dir") })
+        scope.launch {
+            setStatus("Running: $command")
+            val output = withContext(Dispatchers.IO) {
+                runCatching {
+                    val process = ProcessBuilder("cmd.exe", "/c", command)
+                        .directory(directory)
+                        .redirectErrorStream(true)
+                        .start()
+                    val text = process.inputStream.bufferedReader().use { it.readText() }
+                    val exit = process.waitFor()
+                    text.ifBlank { "(no output) · exit $exit" }
+                }.getOrElse { "Command failed: ${it.message}" }
+            }
+            commandOutput = "$ $command\n\n$output"
+        }
+    }
+
+    fun dismissCommandOutput() {
+        commandOutput = null
+    }
+
+    /** Compresses [sources] (defaults to the current selection) into [destination]. */
+    fun compress(sources: List<String>, destination: File) {
+        if (sources.isEmpty()) return
+        scope.launch {
+            setStatus("Compressing ${sources.size} item(s)…")
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    com.ftfiles.engines.archive.ZipArchiveEngine.compressToZip(sources.map(::File), destination)
+                }
+            }
+            result.onSuccess { setStatus("Created ${destination.name} · ${it.entriesExtracted} entries") }
+                .onFailure { setStatus(it.message ?: "Compression failed", isError = true) }
+            refresh()
+        }
+    }
 
     val canGoBack: Boolean get() = historyIndex > 0
     val canGoForward: Boolean get() = historyIndex >= 0 && historyIndex < history.lastIndex
     val canGoUp: Boolean get() = File(currentPath).parentFile != null
     val compactRows: Boolean get() = settings().compactRows
+    val viewMode: ExplorerViewMode
+        get() = runCatching { ExplorerViewMode.valueOf(settings().explorerViewMode) }
+            .getOrDefault(ExplorerViewMode.LIST)
 
     val visibleEntries: List<FileEntry>
         get() {
@@ -99,6 +428,12 @@ class ExplorerState(
         }
 
     fun open(path: String, recordHistory: Boolean = true) {
+        if (archivePath != null) {
+            archivePath = null
+            archiveInnerPath = ""
+            zipListing = emptyList()
+            archiveEntryCount = 0
+        }
         val normalized = runCatching { File(path).absolutePath }.getOrDefault(path)
         scope.launch {
             loading = true
@@ -122,10 +457,23 @@ class ExplorerState(
     }
 
     fun refresh() {
+        if (archivePath != null) {
+            openArchive(archivePath ?: return, archiveInnerPath)
+            return
+        }
         if (currentPath.isNotBlank()) open(currentPath, recordHistory = false)
     }
 
     fun goUp() {
+        if (archivePath != null) {
+            val inner = archiveInnerPath.trimEnd('/')
+            if (inner.isEmpty() || !inner.contains('/')) {
+                exitArchive()
+            } else {
+                navigateArchive(inner.substringBeforeLast('/'))
+            }
+            return
+        }
         val parent = File(currentPath).parentFile ?: return
         open(parent.absolutePath)
     }
@@ -148,6 +496,16 @@ class ExplorerState(
     }
 
     fun openEntry(entry: FileEntry) {
+        if (entry.providerId == "archive") {
+            if (entry.isDirectory) {
+                navigateArchive(entry.locator.removePrefix("archive-inner:").trimEnd('/'))
+            } else {
+                materializeArchiveEntry(entry)?.let { file ->
+                    ShellIntegration.open(file).onFailure { setStatus(it.message ?: "Could not open ${entry.name}", isError = true) }
+                }
+            }
+            return
+        }
         if (entry.isDirectory) {
             open(entry.locator)
         } else {
@@ -187,6 +545,13 @@ class ExplorerState(
         selection = setOf(locator)
     }
 
+    fun togglePinned(path: String) {
+        places.toggleFavorite(path)
+        setStatus(if (path in places.favorites.value) "Pinned to sidebar" else "Unpinned from sidebar")
+    }
+
+    fun isPinned(path: String): Boolean = path in places.favorites.value
+
     fun clearSelection() {
         selection = emptySet()
     }
@@ -205,7 +570,7 @@ class ExplorerState(
 
     fun paste() {
         val clip = clipboard ?: return
-        if (currentPath.isBlank()) return
+        if (currentPath.isBlank() || isBrowsingArchive) return
         val destination = currentPath
         scope.launch {
             setStatus(if (clip.cut) "Moving…" else "Copying…")
@@ -248,6 +613,7 @@ class ExplorerState(
     }
 
     fun requestDeleteSelection() {
+        if (isBrowsingArchive) return
         val targets = visibleEntries.filter { it.locator in selection }
         if (targets.isEmpty()) return
         if (settings().confirmDelete) {
@@ -361,6 +727,30 @@ class ExplorerState(
             return
         }
         searchActive = true
+        if (isBrowsingArchive) {
+            val lower = trimmed.lowercase()
+            searchResults = zipListing
+                .filter { !it.isDirectory && it.path.substringAfterLast('/').lowercase().contains(lower) }
+                .take(500)
+                .map { item ->
+                    val parentInner = item.path.substringBeforeLast('/', "")
+                    SearchHit(
+                        entry = FileEntry(
+                            name = item.path.substringAfterLast('/'),
+                            locator = "archive-inner:${item.path}",
+                            isDirectory = false,
+                            providerId = "archive",
+                            sizeBytes = item.size,
+                            lastModifiedMillis = item.modifiedMillis,
+                            mimeType = FileTypes.mimeForExtension(FileTypes.extensionOf(item.path)),
+                            parentLocator = "archive-inner:$parentInner",
+                        ),
+                        parentPath = parentInner,
+                    )
+                }
+            searching = false
+            return
+        }
         scope.launch {
             searching = true
             val hits = withContext(Dispatchers.IO) {
@@ -402,6 +792,9 @@ class ExplorerState(
     }
 
     fun closeSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        searching = false
         searchActive = false
         searchResults = emptyList()
         searchQuery = ""

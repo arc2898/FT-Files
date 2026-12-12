@@ -221,7 +221,7 @@ fun AppearancePickers(graph: AppGraph, settings: com.ftfiles.app.data.FtSettings
     Text("Accent", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
     Spacer(Modifier.height(FtSpacing.sm))
     Row(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-        FtAccent.entries.forEach { accent ->
+        FtAccent.entries.filter { it != FtAccent.CUSTOM }.forEach { accent ->
             val selected = (settings?.accent ?: FtAccent.PORCELAIN) == accent
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(

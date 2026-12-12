@@ -96,10 +96,8 @@ fun HomeScreen(
     onOpenRecent: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenToolRoute: (String) -> Unit,
-    onOpenVaultTab: () -> Unit,
     onOpenImage: (locator: String, providerId: String, name: String) -> Unit,
     onOpenPdf: (locator: String, providerId: String, name: String) -> Unit,
     onOpenVideo: (locator: String, providerId: String, name: String) -> Unit,
@@ -136,7 +134,8 @@ fun HomeScreen(
 
     val scheme = MaterialTheme.colorScheme
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val primaryDrive = drives.firstOrNull { it.kind == StorageKind.INTERNAL } ?: drives.firstOrNull()
+    // Home intentionally exposes one storage target: the real internal-storage volume.
+    val primaryDrive = drives.firstOrNull { it.kind == StorageKind.INTERNAL }
     val needsPermission = snapshot != null && !snapshot.canBrowseInternalFiles && !snapshot.hasMediaAccess
 
     LazyColumn(
@@ -151,23 +150,11 @@ fun HomeScreen(
                     FtCircleIconButton(icon = FtIcons.Menu, contentDescription = "Open navigation", onClick = onOpenDrawer)
                     Spacer(Modifier.width(FtSpacing.xs))
                 }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(scheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(FtIcons.Folder, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                }
-                Spacer(Modifier.width(FtSpacing.sm))
                 Column(modifier = Modifier.weight(1f)) {
                     Text("FT-Files", style = MaterialTheme.typography.titleLarge, color = scheme.onBackground)
                     Text("Storage & Files", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 FtCircleIconButton(icon = FtIcons.Search, contentDescription = "Search files", onClick = onOpenSearch)
-                Spacer(Modifier.width(FtSpacing.xs))
-                FtCircleIconButton(icon = FtIcons.Sliders, contentDescription = "Settings", onClick = onOpenSettings)
             }
             Spacer(Modifier.height(FtSpacing.lg))
             Text("Storage & Files", style = MaterialTheme.typography.headlineLarge, color = scheme.onBackground)
@@ -206,20 +193,6 @@ fun HomeScreen(
         if (primaryDrive != null) {
             item {
                 PrimaryStorageCard(drive = primaryDrive, onClick = { onClickDrive(primaryDrive) })
-            }
-        }
-
-        item {
-            FtSectionHeader(title = "Connected Drives")
-            Spacer(Modifier.height(FtSpacing.sm))
-            if (drives.isEmpty()) {
-                Text("No storage locations reported by Android yet.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {
-                    items(drives, key = { it.id }) { drive ->
-                        DriveMiniCard(drive = drive, onClick = { onClickDrive(drive) })
-                    }
-                }
             }
         }
 
@@ -395,7 +368,6 @@ fun HomeScreen(
                     ToolTileData(FtIcons.Partition, "Partitions", "GPT / MBR inspector") { onOpenToolRoute("partitions") },
                     ToolTileData(FtIcons.Cpu, "Storage Inspector", "Device diagnostics") { onOpenToolRoute("inspector") },
                     ToolTileData(FtIcons.Refresh, "Device Care", "Cache \u00b7 RAM \u00b7 CPU") { onOpenToolRoute("systemCare") },
-                    ToolTileData(FtIcons.Shield, "Shadow Vault", "Encrypted storage") { onOpenVaultTab() },
                     ToolTileData(FtIcons.Grid, "Plugins", "Packs & extensions") { onOpenToolRoute("plugins") },
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(FtSpacing.sm)) {

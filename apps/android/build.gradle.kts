@@ -22,8 +22,8 @@ android {
         applicationId = "com.ftfiles.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -61,6 +61,7 @@ android {
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
+    implementation(libs.kyant.backdrop)
     implementation(project(":core:storage"))
     implementation(project(":engines:archive"))
     implementation(project(":engines:partitions"))

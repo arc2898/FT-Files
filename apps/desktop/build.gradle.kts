@@ -45,9 +45,14 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "FT-Files"
-            packageVersion = "0.4.0"
+            packageVersion = "0.5.0"
             description = "FT-Files for Windows — storage workstation"
             vendor = "arc2898"
         }
     }
+}
+
+// Resolve project-relative assets (app icon) when running from Gradle.
+tasks.withType<org.gradle.api.tasks.JavaExec>().configureEach {
+    workingDir = rootDir
 }

@@ -1,5 +1,8 @@
 package com.ftfiles.designsystem.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,17 +20,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.ftfiles.designsystem.icons.FtIcons
 import com.ftfiles.designsystem.theme.FtRadii
 import com.ftfiles.designsystem.theme.FtSpacing
+import com.ftfiles.designsystem.theme.LocalFtGlassEnabled
 
 /** Standard FT-Files surface card: flat, 1dp hairline, generous radius. Not every element is a card — use sparingly. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -52,10 +65,34 @@ fun FtCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(cornerRadius)
-    var mod = modifier
-        .clip(shape)
-        .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surface)
-        .border(1.dp, if (selected) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant.copy(alpha = 0.7f), shape)
+    val glassEnabled = LocalFtGlassEnabled.current
+    var mod = modifier.clip(shape)
+    mod = if (glassEnabled) {
+        // Natural clear glass: near-transparent white material (no dark tint,
+        // no animated shine), bright rim, faint static top light.
+        val light = scheme.background.luminance() > 0.5f
+        mod
+            .drawBehind {
+                drawRect(
+                    if (selected) {
+                        scheme.primaryContainer.copy(alpha = 0.45f)
+                    } else {
+                        Color.White.copy(alpha = if (light) 0.34f else 0.12f)
+                    },
+                )
+                drawRect(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+                        endY = size.height * 0.45f,
+                    ),
+                )
+            }
+            .border(1.dp, if (selected) scheme.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = if (light) 0.5f else 0.22f), shape)
+    } else {
+        mod
+            .background(if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surface)
+            .border(1.dp, if (selected) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant.copy(alpha = 0.7f), shape)
+    }
     if (onClick != null) {
         mod = if (onLongClick != null) {
             mod.combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -135,14 +172,7 @@ fun FtEmptyState(
 
 @Composable
 fun FtLoadingState(message: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(FtSpacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        Spacer(modifier = Modifier.height(FtSpacing.md))
-        Text(text = message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    FtSkeletonScreen(message = message, modifier = modifier)
 }
 
 /** Circular icon button with a soft surface fill — used in headers and toolbars. */

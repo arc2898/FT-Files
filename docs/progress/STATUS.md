@@ -212,6 +212,109 @@ ADR-0004 and docs/architecture/DESKTOP_ARCHITECTURE.md.
   post-restructure Android assembleDebug. The pwsh spawn failure (os error 5) is a
   host fault, documented before in this file.
 
+## Session 7 addendum — Desktop D3 (tabs, split, layouts, live drives/EFI, menus, drag source)
+
+Owner review: previous launch had not landed the requested visible changes.
+Implemented and compile-verified in `:apps:desktop`:
+
+- **Sidebar Quick Access** section (Desktop/Documents/Downloads/Pictures/Music/Videos/Home),
+  hideable in Settings → Sidebar; pinned Favorites remain separate and editable.
+- **Live drive detection:** drives re-enumerated every 3s in `AppState`; state only
+  changes when the OS-visible signature changes. **EFI partitions** are detected
+  periodically and shown under Locations with Mount/Unmount (Z: preferred) and Browse.
+- **Compact search:** 30dp field (Enter searches, Esc clears) replacing the tall field.
+- **Layouts:** List / Grid / Columns view modes (`explorerViewMode` persisted),
+  switchable from the explorer title row.
+- **Tabs + split view:** tab strip with new/close/select, independent explorer
+  state per tab, Split view button showing two panes side by side.
+- **Context menu:** Windows-style grouped menu (quick Cut/Copy/Rename/Delete row,
+  Open/Open with/Show in Explorer, archive/compress group, Pin/Copy path/Properties),
+  34dp rows instead of the tall tower list.
+- **Drag & drop:** rows/cells are drag sources (Compose `dragAndDropSource` with an
+  AWT file-list transferable for cross-app drops) and folder rows/grid cells +
+  list/grid backgrounds are drop targets importing with collision-safe names.
+- **Verification:** `:apps:desktop:compileKotlin` ✅; app launched via
+  `:apps:desktop:run` (window started, no runtime exception in log). A screenshot
+  capture was attempted but the host `pwsh` spawn failed (os error 5, known fault);
+  graphical sign-off is the owner's live test of the running window.
+
+## Session 9 addendum — natural glass, no shine animation, same-folder drop guard
+
+Owner feedback on D4 screenshots:
+
+- **Shining animation removed:** the travelling sheen band and pointer-tracked
+  specular radial highlights are gone from desktop glass surfaces and cards.
+- **Natural liquid glass:** dark tint removed. Glass is now a near-clear white
+  material (low alpha) with a bright rim and faint static top light. When a
+  wallpaper is set and glass effects are on, the wallpaper itself is genuinely
+  blurred with a Skia blur (`decodeBlurredImage`) behind the clear material -
+  the honest Compose Desktop equivalent of frosted glass, since the platform
+  exposes no backdrop-sampling blur for live UI content. Glass off = opaque
+  surfaces + sharp wallpaper.
+- **Same-folder drag/drop bug fixed:** `importFiles` now skips sources already
+  in the destination folder and destinations inside the source itself, instead
+  of manufacturing "(2)" duplicates; status reports skipped items.
+- **Verification:** `:apps:desktop:compileKotlin` ✅ after the previous window
+  closed; the natural-glass build was relaunched via `:apps:desktop:run` and
+  started cleanly. Screenshot capture remains blocked by the host `pwsh` spawn
+  fault while the app runs; graphical sign-off is the owner's live test.
+
+## Session 8 addendum — Desktop D4 (grid, reactive glass, colour wheel, menu placement, search)
+
+Owner screenshots from the D3 build drove these fixes (all in code):
+
+- **Grid arrangement:** uniform `GridCells.Fixed(columns)` computed from pane width,
+  cells `fillMaxWidth` at a fixed 118dp height (previously intrinsic widths).
+- **Reactive liquid glass:** the Glass effects toggle now actually controls
+  `LocalFtGlassEnabled`, provided by the desktop shell. `FtCard` and desktop
+  `glassSurface` become translucent with a pointer-tracked specular highlight,
+  press spring and a travelling sheen over the wallpaper/gradient backdrop;
+  off = fully opaque. (True backdrop-sampled blur is not exposed by Compose
+  Desktop; translucency + speculars are the honest desktop equivalent.)
+- **Colour wheel accent:** rainbow pills replaced by an HSV wheel (draggable hue
+  ring + marker) and a brightness bar; hue/brightness persist and feed
+  `FtTheme(customAccentBrightness)`.
+- **Search:** debounced live search as you type, archive-aware results, and
+  text-field focus tracking so Enter/Ctrl+A inside search/address no longer
+  trigger explorer shortcuts (the preview-key hijack bug).
+- **Context menus:** one root-anchored `Popup` per pane at the exact cursor
+  (list root position + local offset), shared by List/Grid/Columns — Columns
+  right-click now works; per-row anchored dropdowns removed.
+- **Tabs:** fixed 168dp tab width with ellipsis titles.
+- **Verification:** `:apps:desktop:compileKotlin` ✅; `:apps:desktop:run` started
+  the window cleanly. Screenshot capture again blocked by the host `pwsh` spawn
+  fault (os error 5); graphical sign-off is the owner's live test.
+
+## Session 6 addendum — Desktop D2 (menus, glass, media, ports)
+
+Owner review round on the Windows app. All items below are in `:apps:desktop`:
+
+- **Archives integrated, section removed:** Archive Manager page deleted; archive
+  actions live in the right-click and three-dot menus (open/extract/compress), and
+  archives open like folders (browse entries, extract entry or all, breadcrumb
+  `zip › inner/path`). ZIP entry count previewed in the details panel.
+- **Glass everywhere + themeable background:** transparent chrome panels
+  (sidebar/status/details) over an accent-gradient or user wallpaper backdrop
+  (`%APPDATA%\FT-Files\settings.properties` persists the image path). Restores
+  the FT glass identity the owner expected to "detect".
+- **Media:** built-in image viewer (wheel zoom, pan, rotate, gallery next/prev);
+  preview pane for images/text/ZIP/video facts. Video player deferred: `vlcj` is
+  GPLv3, so the planned binding is LibVLC directly via JNA (LGPL).
+- **Port Manager:** Settings → Network ports; real listening TCP/UDP endpoints,
+  owning processes, per-process bar chart.
+- **Sidebar:** Home row added, Tools group removed, collapsible sections.
+- **Right-click:** opens at the cursor, selects the clicked row first, row and
+  background menus no longer overlap.
+- **Open with:** default app, Windows "Open with another app…" dialog, built-in
+  image viewer.
+- **Drag & drop in:** files/folders dropped from Windows Explorer are copied into
+  the current folder with collision-safe names.
+- **App icon:** `assets/source-icon-1024.png` used for the window/taskbar icon.
+- **Plans:** `docs/plans/DESKTOP_SUITES.md` (media, office, partitioning suites).
+- **Verification:** `:apps:desktop:compileKotlin` ✅ and `:apps:desktop:run` ✅
+  (app launched and closed cleanly). Deferred: grid/icon layouts, tabs, split
+  view, drag-out source, sidebar item reordering, LibVLC player, Mac icon packs.
+
 ## Exact next action (when shell works)
 
 1. `git init`, add LICENSE canonical text, first checkpoint commit.
@@ -222,3 +325,70 @@ ADR-0004 and docs/architecture/DESKTOP_ARCHITECTURE.md.
    exercise vault create/import/export on-device; record evidence levels.
 4. Then: M4 spike — install cargo-ndk, decide UniFFI vs raw JNI for
    filesystem-core; LibVLC licence review for M5.
+
+## Session 5 continuation checkpoint — Android multi-select + Liquid Glass
+
+**Code areas touched (verification pending):**
+- `apps/android/src/main/kotlin/com/ftfiles/app/feature/library/LibraryScreens.kt`
+- `apps/android/src/main/kotlin/com/ftfiles/app/feature/categories/CategoryScreen.kt`
+- `apps/android/src/main/kotlin/com/ftfiles/app/ui/common/LibraryCompress.kt` (new)
+- `apps/android/src/main/kotlin/com/ftfiles/app/ui/common/LibraryShare.kt` (new)
+- `core/designsystem/src/main/kotlin/com/ftfiles/designsystem/components/Glass.kt`
+- `apps/android/src/main/kotlin/com/ftfiles/app/ui/FtFilesRoot.kt`
+- `apps/android/src/main/kotlin/com/ftfiles/app/feature/settings/SettingsScreen.kt`
+- `apps/android/src/main/kotlin/com/ftfiles/app/data/SettingsRepository.kt`
+
+**What changed:** recursive real-content Compress + recursive Share for selected
+files/folders; no silent filtering/overwriting; per-item failures; multi-select
+Delete confirmation; rename/delete/favorite/reload; `dockStyle`, `dockTransparency`,
+`transitionStyle` surfaced in Settings and consumed by rendered shell; Glass style
+hooks forwarded; Slide/Fade/Scale/Spring page transitions; reduced-motion handling.
+
+**Verification actually available in this checkpoint:** prior baseline scheduled
+compile passed before this addendum; **final assembleDebug + test + lint not run
+successfully** because `pwsh.exe` cannot spawn (WindowsApps alias, os error 5);
+`ft-full-check` was attempted and failed at shell spawn before Gradle output;
+git status/diff also unavailable through shell. No emulator/device verification
+or full test/lint success is claimed for these changes. Concurrent unrelated
+changes must not be overwritten. Other `ft-*` checks were cleaned.
+
+**Next when shell works:** `git diff` inspection incl. concurrent work; `git status`;
+`.\gradlew.bat :apps:android:assembleDebug :apps:android:testDebugUnitTest :apps:android:lint -x test`;
+record exact failures; emulator checks for multi-select, recursive ZIP/share,
+dock styles/opacity + transitions; update verification levels.
+
+## Session 5 user-requested simplification + customization checkpoint
+
+**Requested + implemented in source (compile checks pending):** Home remove
+folder + Settings top-right; single internal-storage Home; Sidebar Archives
+removed; Private Folder replaces Tools + scoped `Remove all data` + dedicated
+settings + locked/no-clutter; Android Folders Drives removed; Settings only
+Confirm before deleting; rainbow accent + custom hue + presets + shared
+Desktop; **FT Classic** online icon pack + generated checksum + in-app restore
++ launcher alias + version restore; transparent floating dock + Kyant0
+Backdrop; Slide/Fade/Scale/Spring; version 0.5.0; Windows shared accent + docs.
+
+**Architecture:** `apps:android`, `apps:desktop`, `core:model`,
+`core:designsystem`, `core:storage-core`, `engines:*`; no Android deps in
+Desktop; shared FtTheme/FtIconRegistry; Android Kyant Liquid Glass vs separate
+Windows transparent styling; **Kyant Liquid Glass not silently claimed on
+Desktop**; concurrent changes detected + not intentionally reverted.
+
+**Dock motion addendum:** squash & stretch, exaggeration, staggering,
+interruptible, fling, rubber banding, Doherty 400ms, skeleton screens;
+`FtDockMotion`, `FtSkeleton`, `FtSkeletonScreen`, `FtDockSkeleton`;
+`FtLoadingState` skeleton.
+
+**Dock motion verification (emulator):** unit-tested (`:core:designsystem`
+`commonTest` via `jvmTest`), compiled for Android + Windows, and emulator-verified:
+onboarding, Home dock navigation (Home/Android/Tools/Settings), and the
+Dock/Capsule/Minimal selector all work and persist (`dock_behaviour` in DataStore).
+Full `test` + `:apps:android:lint` passed after rebasing onto the newer remote
+main (KMP design-system migration). Evidence: `docs/evidence/23-home-dock.png`,
+`docs/evidence/24-settings-dock-styles.png`. Not yet verified on physical
+hardware; press/fling feel needs a human eye on a real device.
+
+**Known environment issue:** the local `third_party/shizuku/api` composite build
+uses AGP 9.5.3 while this project pins 9.4.1, so Android resolution fails with
+`AgpVersionCompatibilityRule`. Use `-PftSkipShizukuComposite` to build from the
+pinned published Shizuku artifacts until the checkout's AGP is aligned.

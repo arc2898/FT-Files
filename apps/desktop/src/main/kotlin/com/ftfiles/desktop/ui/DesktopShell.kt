@@ -13,8 +13,9 @@ import androidx.compose.ui.unit.dp
 import com.ftfiles.desktop.feature.drives.DrivesScreen
 import com.ftfiles.desktop.feature.explorer.ExplorerScreen
 import com.ftfiles.desktop.feature.home.HomeScreen
+import com.ftfiles.desktop.feature.settings.PortsScreen
 import com.ftfiles.desktop.feature.settings.SettingsScreen
-import com.ftfiles.desktop.feature.tools.ArchiveManagerScreen
+import com.ftfiles.desktop.feature.tools.EfiBootScreen
 import com.ftfiles.desktop.feature.tools.PartitionInspectorScreen
 import com.ftfiles.desktop.feature.tools.ToolsScreen
 import com.ftfiles.desktop.feature.tools.UsbCenterScreen
@@ -31,7 +32,12 @@ fun DesktopShell(app: AppState) {
                 .fillMaxHeight()
                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         )
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.55f)),
+        ) {
             when (val page = app.page) {
                 Page.Home -> HomeScreen(app)
                 Page.Explorer -> ExplorerScreen(app)
@@ -40,10 +46,11 @@ fun DesktopShell(app: AppState) {
                 is Page.Tool -> when (page.tool) {
                     ToolPage.USB_CENTER -> UsbCenterScreen(app)
                     ToolPage.PARTITIONS -> PartitionInspectorScreen(app)
-                    ToolPage.ARCHIVES -> ArchiveManagerScreen(app)
+                    ToolPage.EFI_BOOT -> EfiBootScreen(app)
                 }
                 Page.Vault -> VaultScreen(app)
                 Page.Settings -> SettingsScreen(app)
+                Page.Ports -> PortsScreen(app)
             }
         }
     }
